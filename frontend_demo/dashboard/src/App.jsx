@@ -5,7 +5,6 @@ import Login from './pages/Login';
 import Home from './pages/Home';
 import NewRequest from './pages/NewRequest';
 import Request from './pages/Request';
-import Approvals from './pages/Approvals';
 import TechStack from './pages/TechStack';
 
 function Protected({ children, role }) {
@@ -16,16 +15,15 @@ function Protected({ children, role }) {
 }
 
 export default function App() {
-  const { user } = useAuth();
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<Protected><Layout /></Protected>}>
-        <Route index element={<Navigate to={user?.role === 'APPROVER' ? '/approvals' : '/requests'} replace />} />
+        <Route index element={<Navigate to="/requests" replace />} />
         <Route path="/requests" element={<Home />} />
         <Route path="/requests/new" element={<NewRequest />} />
         <Route path="/requests/:id" element={<Request />} />
-        <Route path="/approvals" element={<Protected role="APPROVER"><Approvals /></Protected>} />
+        {/* The /approvals Review queue is hidden: the Website channel has no Approver step. */}
         <Route path="/tech" element={<TechStack />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

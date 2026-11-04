@@ -47,7 +47,7 @@ export default function Login() {
             CIS News.
           </Typography>
           <Typography sx={{ opacity: 0.9, fontSize: 16, maxWidth: '46ch' }}>
-            Upload a research paper, flyer, or announcement. The system writes a website article, checks every date and name against your document, and sends it to the Approver.
+            Upload a research paper, flyer, or announcement. The system writes a website article, checks every date and name against your document, and publishes it to the CIS News website.
           </Typography>
         </Box>
         <Typography sx={{ opacity: 0.75, fontSize: 13, fontFamily: fonts.heading, textTransform: 'uppercase', letterSpacing: '0.04em' }}>For CIS faculty and staff only</Typography>

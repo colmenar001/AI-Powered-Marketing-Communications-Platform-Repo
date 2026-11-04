@@ -67,8 +67,8 @@ In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Passwor
 | POST | `/api/requests/{id}/generate` | owner | `{facts}` all confirmed → full-text search, Claude writes, fact-check |
 | GET | `/api/requests/{id}` | signed in | Request with facts, article, sentences, checks, trace |
 | PUT | `/api/requests/{id}/draft` | owner | Edited article → new version, checked again |
-| POST | `/api/requests/{id}/submit` | owner | Blocked while a red sentence or blocking issue remains |
-| POST | `/api/requests/{id}/approve` | APPROVER | Not your own request; stores a SHA-256 fingerprint |
+| POST | `/api/requests/{id}/submit` | owner | Blocked while a red sentence or blocking issue remains; otherwise publishes straight to CIS News (status `Published`, `publish_on` today, SHA-256 fingerprint stored as an automatic approval, audit `AUTO_PUBLISHED`) |
+| POST | `/api/requests/{id}/approve` | APPROVER | Not used by the dashboard any more. Not your own request; stores a SHA-256 fingerprint |
 | POST | `/api/requests/{id}/send-back` | APPROVER | `{comment}` |
 | POST | `/api/requests/{id}/publish` | owner | `{date}`; re-checks the fingerprint first |
 | GET | `/api/public/news` | public | Published posts only, for the CIS News website |

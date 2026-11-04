@@ -16,8 +16,8 @@ Demo sign-in while mock mode is on: `faculty@gannon.edu` or `approver@gannon.edu
 
 ## The screens (Final System Design, Section 8)
 
-Faculty: Home (paper suggestion + my requests) → 1 Channels → 2 Guided questions → 3 Template editor → 4 Upload and confirm key facts → 5 Creating posts → 6 Review (sentence-by-sentence fact check, automatic checks, System Trace) → 8 Publish on CIS News.
-Approver: Review queue → 7 Review beside the source → Approve (SHA-256 fingerprint) or Send back.
+Faculty: Home (paper suggestion + my requests) → 1 Channels → 2 Guided questions → 3 Template editor → 4 Upload and confirm key facts → 5 Creating posts → 6 Review (sentence-by-sentence fact check, automatic checks, System Trace) → 7 **Publish to CIS News**.
+No Approver step on the Website channel: a draft that passes the fact-check publishes as soon as the faculty member clicks "Publish to CIS News" (SHA-256 fingerprint stored). The Review queue is hidden; the approve/send-back endpoints still exist but the dashboard doesn't call them.
 Website is the live channel for the feasibility demo; Instagram, LinkedIn & X and Handshake show as "Coming next".
 
 ## Connect to the Spring Boot backend
@@ -27,12 +27,11 @@ Set `VITE_USE_MOCK=false` in `.env` and restart. Every call lives in `src/api/in
 | Screen | Call |
 | --- | --- |
 | Sign in | `POST /api/auth/login`, `POST /api/auth/verify-2fa` |
-| Home, Review queue | `GET /api/requests`, `GET /api/suggestions` |
+| Home | `GET /api/requests`, `GET /api/suggestions` |
 | Upload and confirm | `POST /api/requests` (multipart: `meta` JSON + `files`) → returns request with `files`, `privacy`, `facts`, `trace` |
 | Creating posts | `POST /api/requests/{id}/generate` with confirmed `facts` → returns `article`, `sentences`, `checks`, `blocked`, `trace` |
-| Review | `GET /api/requests/{id}`, `PUT /api/requests/{id}/draft`, `POST /api/requests/{id}/submit` |
-| Approver | `POST /api/requests/{id}/approve`, `POST /api/requests/{id}/send-back` |
-| Publish | `POST /api/requests/{id}/publish` with `date` |
+| Review and publish | `GET /api/requests/{id}`, `PUT /api/requests/{id}/draft`, `POST /api/requests/{id}/submit` → returns the request with `status: Published`, `publishOn`, `fingerprint`, `trace` |
+| Not used by the dashboard | `POST /api/requests/{id}/approve`, `/send-back`, `/publish` (left in place) |
 | How it works | `GET /actuator/health` |
 
 Shapes the screens expect:

@@ -29,7 +29,7 @@ export default function Layout() {
       { to: '/requests', label: 'Home', end: true },
       { to: '/requests/new', label: 'New request' },
     ] : [
-      { to: '/approvals', label: 'Review queue' },
+      // No Review queue: the Website channel publishes without an Approver step.
       { to: '/requests', label: 'All requests', end: true },
     ]),
     { to: '/tech', label: 'How it works' },

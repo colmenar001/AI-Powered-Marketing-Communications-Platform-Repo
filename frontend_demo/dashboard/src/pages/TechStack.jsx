@@ -5,7 +5,7 @@ import { api, API_URL, USE_MOCK } from '../api';
 import { brand, fonts } from '../theme';
 
 const stack = [
-  ['Tier 1 · Browser', 'Content dashboard', 'React + Vite, Material UI', 'This app: sign-in, requests, review, approval', ':5173'],
+  ['Tier 1 · Browser', 'Content dashboard', 'React + Vite, Material UI', 'This app: sign-in, requests, review, publishing', ':5173'],
   ['Tier 1 · Browser', 'CIS News website', 'HTML, CSS, JavaScript', 'Public page that lists Published articles', ':5174'],
   ['Tier 2 · Server', 'Application server', 'Java 21 + Spring Boot', 'REST API that runs every step', ':8080'],
   ['Tier 2 · Server', 'Sign-in and roles', 'Spring Security, BCrypt, 2FA', 'Checks who you are and what you can do', ''],

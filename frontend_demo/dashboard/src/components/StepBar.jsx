@@ -2,8 +2,9 @@ import { Box } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import { brand, fonts } from '../theme';
 
-// The 9 screens from the Final System Design (Figure 2), sign-in already done.
-export const STAGES = ['Channels', 'Questions', 'Template', 'Upload', 'Create', 'Review', 'Approval', 'Publish'];
+// The Website channel screens, sign-in already done. No Approver step: a draft that
+// passes the fact-check is published to CIS News when the faculty member submits it.
+export const STAGES = ['Channels', 'Questions', 'Template', 'Upload', 'Create', 'Review', 'Publish'];
 
 export default function StepBar({ current }) {
   return (

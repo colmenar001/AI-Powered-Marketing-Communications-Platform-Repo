@@ -62,7 +62,7 @@ function checkSentence(text, facts) {
   }
   if (/Jordan Ellis|co-authors|Journal of Applied Edge Computing/.test(text)) return { status: 'supported', source: cite('Authors') };
   if (text.split(' ').length < 4) return { status: 'none', source: 'Nothing to check.' };
-  return { status: 'unclear', source: 'General statement. No exact source sentence; allowed as a warning, the Approver decides.' };
+  return { status: 'unclear', source: 'General statement. No exact source sentence; allowed as a warning; check it before you publish.' };
 }
 
 function runChecks(r) {
@@ -73,7 +73,7 @@ function runChecks(r) {
   const words = a.body.split(/\s+/).filter(Boolean).length;
   const checks = [
     { level: red ? 'block' : 'ok', label: red ? `Fact check: ${red} sentence${red > 1 ? 's' : ''} contradict your paper (blocking)` : 'Fact check: every factual sentence matches your paper' },
-    ...(yellow ? [{ level: 'warn', label: `${yellow} general statement${yellow > 1 ? 's' : ''} for the Approver to judge` }] : []),
+    ...(yellow ? [{ level: 'warn', label: `${yellow} general statement${yellow > 1 ? 's' : ''} to double-check before you publish` }] : []),
     { level: a.headline.length <= 70 ? 'ok' : 'warn', label: `Headline ${a.headline.length} / 70 characters` },
     { level: words >= 40 && words <= 600 ? 'ok' : 'warn', label: `Article length ${words} words (40 to 600)` },
     { level: /Dr\. Jordan Ellis/.test(a.body) ? 'ok' : 'warn', label: 'Gannon naming: full name and title on first mention' },
@@ -94,7 +94,7 @@ const store = [
     facts: [], article: { headline: 'Gannon cybersecurity club places first at regional CTF', summary: 'Sample published article.', body: 'Sample article body.', cta: 'Meet the club.', altText: 'Club photo' }, trace: [] },
   { requestId: 18, title: 'New this spring: CIS 480 Applied AI', contentType: 'New course', channel: 'website', status: 'Published', owner: 'faculty@gannon.edu', updatedAt: daysAgo(2), publishOn: daysAgo(2).slice(0, 10), sample: true,
     facts: [], article: { headline: 'New this spring: CIS 480 Applied AI', summary: 'Sample published article.', body: 'Sample article body.', cta: 'See the course page.', altText: 'Course graphic' }, trace: [] },
-  { requestId: 19, title: 'Senior design showcase', contentType: 'Event or talk', channel: 'website', status: 'In review', owner: 'faculty@gannon.edu', updatedAt: daysAgo(1), sample: true,
+  { requestId: 19, title: 'Senior design showcase', contentType: 'Event or talk', channel: 'website', status: 'Published', owner: 'faculty@gannon.edu', updatedAt: daysAgo(1), publishOn: daysAgo(1).slice(0, 10), sample: true,
     facts: [{ key: 'When', value: 'December 3, 2026', confirmed: true, source: 'showcase-flyer.pdf p.1' }],
     article: { headline: 'Senior design teams show their work', summary: 'CIS seniors present their year-long projects on December 3, 2026.', body: 'CIS seniors present their year-long projects to faculty, families and employers. The showcase takes place on December 3, 2026.', cta: 'See the projects.', altText: 'Students presenting a poster' }, trace: [] },
 ];
@@ -195,12 +195,21 @@ export const mock = {
     return copy(r);
   },
 
+  // Website channel, no Approver step: a draft that passes the fact-check publishes straight to CIS News.
   async submit(id) {
     await wait(500);
     const r = find(id);
     if (r.blocked) throw { status: 409, message: 'Fix the red sentence or blocking issue before submitting.' };
-    r.status = 'In review';
+    r.fingerprint = await sha256(JSON.stringify(r.article));
+    r.status = 'Published';
+    r.publishOn = new Date().toLocaleDateString('en-CA'); // local date, not UTC
+    r.comment = null;
     r.updatedAt = now();
+    r.trace = [
+      { step: 'Fingerprint the published version', tech: 'SHA-256', ms: 2, detail: `${r.fingerprint.slice(0, 16)}…` },
+      { step: 'Save as published', tech: 'PostgreSQL', ms: 10, detail: `CONTENT_REQUEST, APPROVAL, AUDIT_LOG, publish_on ${r.publishOn}` },
+      { step: 'Now served on CIS News', tech: 'Public news API', ms: 5, detail: 'GET /api/public/news includes it' },
+    ];
     return copy(r);
   },
 

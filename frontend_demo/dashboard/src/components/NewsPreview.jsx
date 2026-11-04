@@ -22,7 +22,7 @@ export default function NewsPreview({ request }) {
         <Button variant="contained" sx={{ bgcolor: brand.gold, color: brand.ink, '&:hover': { bgcolor: brand.goldDark } }}>{a.cta}</Button>
       </Box>
       <Box sx={{ bgcolor: '#1F1A1C', color: 'rgba(255,255,255,.8)', px: 2.5, py: 1.25, fontSize: 12 }}>
-        Published by the Gannon University CIS Department. Every story is approved by the department before it appears here.
+        Published by the Gannon University CIS Department. Every story is fact-checked against its source before it appears here.
       </Box>
     </Box>
   );

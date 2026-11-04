@@ -31,8 +31,8 @@ Each app also runs alone on sample data with `VITE_USE_MOCK=true`.
 2. New request → Website → guided questions → template → **Use the sample paper**.
 3. Watch the System Trace: PDFBox reads it, the redaction filter removes the student ID and email, Claude finds the key facts. Confirm them.
 4. Create my posts: PostgreSQL full-text search finds the faculty profile, Claude writes the article, the Java fact-check colors every sentence.
-5. Edit text: change "2026" to "2025" and save. The sentence turns red and Submit locks. Click "Use the date from my paper", then submit.
-6. Sign in as approver@gannon.edu → Review queue → Approve (SHA-256 fingerprint).
-7. Sign in as faculty again → Publish now → refresh the CIS News site: the article is live.
+5. Edit text: change "2026" to "2025" and save. The sentence turns red and "Publish to CIS News" locks. Click "Use the date from my paper".
+6. Click **Publish to CIS News**: the Published screen shows the CIS News preview, the SHA-256 fingerprint and the System Trace. There is no Approver step on the Website channel.
+7. Refresh the CIS News site: the article is live.
 
 The sample paper and its author, journal and results are fictional.

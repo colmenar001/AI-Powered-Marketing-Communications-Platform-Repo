@@ -184,12 +184,30 @@ public class RequestService {
         return dto(id);
     }
 
+    /**
+     * Website channel, no Approver step: a draft that passes the fact-check goes straight to CIS News.
+     * The SHA-256 fingerprint is stored as an automatic approval (approver_id NULL, see V2) so the
+     * dashboard still shows exactly which version went live.
+     */
     public Map<String, Object> submit(Session user, long id) throws Exception {
         Map<String, Object> req = own(user, id);
         if (!Set.of("Needs review", "Sent back").contains(req.get("status"))) throw ApiException.conflict("This request was already submitted.");
-        if (blocked(latestDraftId(id))) throw ApiException.conflict("Fix the red sentence or blocking issue before submitting.");
-        db.update("UPDATE content_request SET status = 'In review', comment = NULL, updated_at = now() WHERE id = ?", id);
-        audit.log(user.email(), "SUBMITTED", "request " + id);
+        long draftId = latestDraftId(id);
+        if (blocked(draftId)) throw ApiException.conflict("Fix the red sentence or blocking issue before submitting.");
+
+        Trace trace = new Trace();
+        String fp = fingerprint(draftId);
+        trace.step("Fingerprint the published version", "SHA-256", fp.substring(0, 16) + "…");
+
+        LocalDate on = LocalDate.now();
+        db.update("INSERT INTO approval (request_id, draft_id, approver_id, decision, comment, fingerprint) VALUES (?, ?, NULL, 'APPROVED', ?, ?)",
+            id, draftId, "Automatic: passed the fact-check and published on submit", fp);
+        db.update("UPDATE content_request SET status = 'Published', publish_on = ?, comment = NULL, updated_at = now() WHERE id = ?", on, id);
+        audit.log(user.email(), "AUTO_PUBLISHED", "request " + id + ", " + fp);
+        trace.step("Save as published", "PostgreSQL", "CONTENT_REQUEST, APPROVAL, AUDIT_LOG, publish_on " + on);
+        trace.step("Now served on CIS News", "Public news API", "GET /api/public/news includes it");
+
+        db.update("UPDATE content_request SET last_trace = ? WHERE id = ?", mapper.writeValueAsString(trace.steps()), id);
         return dto(id);
     }
 
