@@ -14,7 +14,8 @@ import { useAuth } from '../auth';
 import { brand, fonts } from '../theme';
 
 const STEP = { 'Needs review': 5, 'Sent back': 5, 'In review': 6, Approved: 7, Scheduled: 7, Published: 7 };
-const today = () => new Date().toISOString().slice(0, 10);
+// Local date (not UTC), so "Publish now" sends today's date in the evening too.
+const today = () => new Date().toLocaleDateString('en-CA');
 
 function Fingerprint({ value }) {
   return (
@@ -222,7 +223,9 @@ export default function Request() {
           {r.status === 'In review' && <Alert severity="info">With the Approver. You'll get an email when it's approved or sent back.</Alert>}
           {r.status === 'Published' && <Alert severity="success">Live on the CIS News website{r.publishOn ? ` since ${r.publishOn}` : ''}.</Alert>}
           {r.status === 'Scheduled' && <Alert severity="success">Scheduled to go live on the CIS News website on {r.publishOn}.</Alert>}
-          <NewsPreview request={r} />
+          {r.article
+            ? <NewsPreview request={r} />
+            : <Alert severity="info">This request has no draft yet. The article is created after the key facts are confirmed. If that step didn't finish, start a new request.</Alert>}
         </Stack>
         <Stack spacing={3}>{r.fingerprint && <Fingerprint value={r.fingerprint} />}{r.trace?.length > 0 && <TracePanel trace={r.trace} />}</Stack>
       </Box>
