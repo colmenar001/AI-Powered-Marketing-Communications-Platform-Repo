@@ -184,7 +184,7 @@ public class RequestService {
         return dto(id);
     }
 
-    public Map<String, Object> submit(Session user, long id) {
+    public Map<String, Object> submit(Session user, long id) throws Exception {
         Map<String, Object> req = own(user, id);
         if (!Set.of("Needs review", "Sent back").contains(req.get("status"))) throw ApiException.conflict("This request was already submitted.");
         if (blocked(latestDraftId(id))) throw ApiException.conflict("Fix the red sentence or blocking issue before submitting.");
@@ -214,7 +214,7 @@ public class RequestService {
         return dto(id);
     }
 
-    public Map<String, Object> sendBack(Session user, long id, String comment) {
+    public Map<String, Object> sendBack(Session user, long id, String comment) throws Exception {
         Map<String, Object> req = row(id);
         if (!"In review".equals(req.get("status"))) throw ApiException.conflict("Only drafts waiting for approval can be sent back.");
         String c = comment == null || comment.isBlank() ? "Please revise." : comment;
