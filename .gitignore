@@ -1,0 +1,22 @@
+# Dependencies and build output
+node_modules/
+dist/
+dist-preview/
+
+# Secrets: never commit real environment files or API keys
+.env
+.env.local
+.env.*.local
+
+# Backend build output and uploaded files
+backend/target/
+backend/uploads/
+backend_demo/backend/target/
+backend_demo/backend/uploads/
+target/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.log

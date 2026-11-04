@@ -1,0 +1,232 @@
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Alert, Box, Button, Paper, Snackbar, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import PageHeader from '../components/PageHeader';
+import StepBar from '../components/StepBar';
+import StatusChip from '../components/StatusChip';
+import SentenceView, { Legend } from '../components/SentenceView';
+import ChecksList from '../components/ChecksList';
+import TracePanel from '../components/TracePanel';
+import NewsPreview from '../components/NewsPreview';
+import TemplateCanvas from '../components/TemplateCanvas';
+import { api } from '../api';
+import { useAuth } from '../auth';
+import { brand, fonts } from '../theme';
+
+const STEP = { 'Needs review': 5, 'Sent back': 5, 'In review': 6, Approved: 7, Scheduled: 7, Published: 7 };
+const today = () => new Date().toISOString().slice(0, 10);
+
+function Fingerprint({ value }) {
+  return (
+    <Paper sx={{ p: 2, bgcolor: brand.band }}>
+      <Typography variant="h6">Approved version locked</Typography>
+      <Typography fontSize={14} color="text.secondary">Any change from here on sends the post back for approval.</Typography>
+      <Typography sx={{ fontFamily: fonts.mono, fontSize: 12, wordBreak: 'break-all', mt: 1 }}>SHA-256 · {value}</Typography>
+    </Paper>
+  );
+}
+
+export default function Request() {
+  const { id } = useParams();
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [r, setR] = useState(null);
+  const [tab, setTab] = useState(0);
+  const [sel, setSel] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [comment, setComment] = useState('');
+  const [date, setDate] = useState(today());
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+
+  useEffect(() => { api.getRequest(id).then((x) => { setR(x); setDraft(x.article); }).catch((e) => setError(e.message)); }, [id]);
+
+  if (error && !r) return <Alert severity="error">{error}</Alert>;
+  if (!r) return <Typography color="text.secondary">Loading…</Typography>;
+
+  const faculty = user.role === 'FACULTY';
+  const run = async (label, fn, msg, after) => {
+    setBusy(label); setError('');
+    try { const x = await fn(); setR(x); setDraft(x.article); setSel(null); if (msg) setToast(msg); after?.(x); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(''); }
+  };
+  const fix = (s) => {
+    const body = r.article.body.replace(s.text, s.text.replace(s.fix.from, s.fix.to.trim()));
+    run('fix', () => api.saveDraft(r.requestId, { ...r.article, body }), 'Fixed and checked again');
+  };
+
+  const header = (
+    <>
+      {STEP[r.status] != null && <StepBar current={STEP[r.status]} />}
+      <PageHeader eyebrow={`Request #${r.requestId} · ${r.contentType} · Website${r.version ? ` · version ${r.version}` : ''}`} title={r.article?.headline || r.title} action={<StatusChip status={r.status} />} />
+      {r.comment && r.status === 'Sent back' && <Alert severity="warning" sx={{ mb: 2 }}>Approver comment: {r.comment}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+    </>
+  );
+
+  // ---------- Faculty: review and edit (step 6) ----------
+  if (faculty && ['Needs review', 'Sent back'].includes(r.status)) {
+    return (
+      <>
+        {header}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0,1fr) 360px' }, gap: 3, alignItems: 'start' }}>
+          <Paper sx={{ minWidth: 0 }}>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: `1px solid ${brand.line}` }} variant="scrollable">
+              <Tab label="Article" /><Tab label="Header image" /><Tab label="Preview on CIS News" />
+            </Tabs>
+            <Box sx={{ p: 2.5 }}>
+              {tab === 0 && !editing && (
+                <Stack spacing={2}>
+                  <Typography color="text.secondary" fontSize={14}>Click any sentence to see where it came from.</Typography>
+                  <Legend />
+                  <Box>
+                    <Typography variant="overline" color="text.secondary">Summary</Typography>
+                    <Typography sx={{ fontSize: 16 }}>{r.article.summary}</Typography>
+                  </Box>
+                  <Box>
+                    <Typography variant="overline" color="text.secondary">Article body</Typography>
+                    <SentenceView sentences={r.sentences} selected={sel} onSelect={setSel} onFix={fix} />
+                  </Box>
+                  <Box>
+                    <Typography variant="overline" color="text.secondary">Call to action</Typography>
+                    <Typography>{r.article.cta}</Typography>
+                  </Box>
+                </Stack>
+              )}
+              {tab === 0 && editing && (
+                <Stack spacing={2}>
+                  <TextField id="headline" label="Headline" value={draft.headline} onChange={(e) => setDraft({ ...draft, headline: e.target.value })} fullWidth />
+                  <TextField id="summary" label="Summary" value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} fullWidth multiline minRows={2} />
+                  <TextField id="body" label="Article body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} fullWidth multiline minRows={6} />
+                  <TextField id="cta" label="Call to action" value={draft.cta} onChange={(e) => setDraft({ ...draft, cta: e.target.value })} fullWidth />
+                  <Typography fontSize={12} color="text.secondary">Saving creates a new version, and only the changed sentences are checked again.</Typography>
+                </Stack>
+              )}
+              {tab === 1 && (
+                <Stack spacing={1.5}>
+                  <TemplateCanvas template={r.template ?? 0} headline={r.graphicHeadline || r.article.headline} photo />
+                  <TextField id="alt" label="Alt text (read by screen readers)" value={draft.altText || ''} onChange={(e) => setDraft({ ...draft, altText: e.target.value })} fullWidth multiline />
+                  <Typography fontSize={12} color="text.secondary">Rendered by the server at 1200 × 630 px. Logo bar, colors and fonts locked.</Typography>
+                </Stack>
+              )}
+              {tab === 2 && <NewsPreview request={{ ...r, article: draft }} />}
+            </Box>
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="center" sx={{ px: 2.5, pb: 2.5 }}>
+              {editing || JSON.stringify(draft) !== JSON.stringify(r.article) ? (
+                <>
+                  <Button variant="contained" disabled={!!busy} onClick={() => run('save', () => api.saveDraft(r.requestId, draft), 'Saved and checked again', () => setEditing(false))}>{busy === 'save' ? 'Checking…' : 'Save and re-check'}</Button>
+                  <Button color="inherit" onClick={() => { setDraft(r.article); setEditing(false); }}>Cancel</Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="outlined" color="inherit" onClick={() => { setTab(0); setEditing(true); }}>Edit text</Button>
+                  <Button variant="outlined" color="inherit" onClick={() => setToast('In the full system, this asks Claude for a new version with the same facts and rules.')}>Rewrite with a different angle</Button>
+                  <Button variant="contained" size="large" disabled={r.blocked || !!busy} onClick={() => run('submit', () => api.submit(r.requestId), 'Sent to the Approver', () => navigate('/'))}>Submit for approval</Button>
+                  {r.blocked && <Typography fontSize={13} color="error.main" fontWeight={700}>Fix the red sentence to submit</Typography>}
+                </>
+              )}
+            </Stack>
+          </Paper>
+          <Stack spacing={3} sx={{ minWidth: 0 }}>
+            <Paper sx={{ p: 2.5 }}><ChecksList checks={r.checks} /></Paper>
+            <TracePanel trace={r.trace} animate={!!state?.fresh} />
+          </Stack>
+        </Box>
+        <Snackbar open={!!toast} autoHideDuration={3500} onClose={() => setToast('')} message={toast} />
+      </>
+    );
+  }
+
+  // ---------- Approver: review beside the source (step 7) ----------
+  if (!faculty && r.status === 'In review') {
+    return (
+      <>
+        {header}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0,0.8fr) minmax(0,1.2fr)' }, gap: 3, alignItems: 'start' }}>
+          <Paper sx={{ p: 2.5 }}>
+            <Typography variant="h6" sx={{ mb: 1.5 }}>Source and confirmed facts</Typography>
+            <Stack spacing={1.25}>
+              {r.facts.map((f) => (
+                <Box key={f.key}>
+                  <Typography sx={{ fontFamily: fonts.mono, fontSize: 11.5, color: 'text.secondary' }}>{f.key.toUpperCase()} · {f.source}</Typography>
+                  <Typography fontSize={14.5}>{f.value}</Typography>
+                </Box>
+              ))}
+            </Stack>
+          </Paper>
+          <Stack spacing={3} sx={{ minWidth: 0 }}>
+            <Paper sx={{ p: 2.5 }}>
+              <Typography variant="h6" sx={{ mb: 1 }}>Website draft{r.version ? ` · version ${r.version}` : ''}</Typography>
+              <Legend />
+              <Box sx={{ mt: 1.5 }}><SentenceView sentences={r.sentences || []} selected={sel} onSelect={setSel} /></Box>
+            </Paper>
+            <Paper sx={{ p: 2.5 }}><ChecksList checks={r.checks || []} /></Paper>
+            <Paper sx={{ p: 2.5 }}>
+              <TextField id="comment" label="Comments to the faculty member (optional)" value={comment} onChange={(e) => setComment(e.target.value)} fullWidth multiline minRows={2} />
+              <Stack direction="row" spacing={1.5} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
+                <Button variant="outlined" color="inherit" disabled={!!busy} onClick={() => run('back', () => api.sendBack(r.requestId, comment), 'Sent back to the faculty member', () => navigate('/approvals'))}>Send back</Button>
+                <Button variant="contained" size="large" disabled={!!busy || r.blocked} onClick={() => run('approve', () => api.approve(r.requestId, user.role, comment), 'Approved. The faculty member was emailed.')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</Button>
+              </Stack>
+            </Paper>
+          </Stack>
+        </Box>
+        <Snackbar open={!!toast} autoHideDuration={3500} onClose={() => setToast('')} message={toast} />
+      </>
+    );
+  }
+
+  // ---------- Approved: faculty picks the publish date (step 8) ----------
+  if (r.status === 'Approved') {
+    return (
+      <>
+        {header}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0,1fr) 360px' }, gap: 3, alignItems: 'start' }}>
+          <Stack spacing={3} sx={{ minWidth: 0 }}>
+            <Paper sx={{ overflow: 'hidden' }}>
+              <Box sx={{ bgcolor: brand.band, px: 2, py: 1.25, fontSize: 13, color: 'text.secondary', display: 'grid' }}>
+                <b style={{ color: brand.ink }}>From: CIS Content Studio</b><span>To: {r.owner}</span><span>Subject: Your Website post was approved</span>
+              </Box>
+              <Typography sx={{ p: 2, fontSize: 14 }}>Your post "{r.article.headline}" was approved{r.comment ? `: "${r.comment}"` : ''}. Pick a date and it goes live on the CIS News website.</Typography>
+            </Paper>
+            {faculty ? (
+              <Paper sx={{ p: 2.5 }}>
+                <Typography variant="h6" sx={{ mb: 1.5 }}>Publish on CIS News</Typography>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
+                  <TextField id="date" type="date" label="Publish date" value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} inputProps={{ min: today() }} />
+                  <Button variant="contained" size="large" disabled={!!busy} onClick={() => run('pub', () => api.publish(r.requestId, date), date === today() ? 'Published to CIS News' : 'Scheduled for CIS News')}>
+                    {date === today() ? 'Publish now' : 'Schedule'}
+                  </Button>
+                </Stack>
+                <Typography fontSize={12} color="text.secondary" sx={{ mt: 1.5 }}>The system checks the approval fingerprint again before publishing. It never posts to social media.</Typography>
+              </Paper>
+            ) : <Alert severity="success">Approved. The faculty member now picks the publish date.</Alert>}
+            <NewsPreview request={r} />
+          </Stack>
+          <Stack spacing={3}><Fingerprint value={r.fingerprint} /><TracePanel trace={r.trace} /></Stack>
+        </Box>
+        <Snackbar open={!!toast} autoHideDuration={3500} onClose={() => setToast('')} message={toast} />
+      </>
+    );
+  }
+
+  // ---------- Published, scheduled, or waiting ----------
+  return (
+    <>
+      {header}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0,1fr) 360px' }, gap: 3, alignItems: 'start' }}>
+        <Stack spacing={2} sx={{ minWidth: 0 }}>
+          {r.status === 'In review' && <Alert severity="info">With the Approver. You'll get an email when it's approved or sent back.</Alert>}
+          {r.status === 'Published' && <Alert severity="success">Live on the CIS News website{r.publishOn ? ` since ${r.publishOn}` : ''}.</Alert>}
+          {r.status === 'Scheduled' && <Alert severity="success">Scheduled to go live on the CIS News website on {r.publishOn}.</Alert>}
+          <NewsPreview request={r} />
+        </Stack>
+        <Stack spacing={3}>{r.fingerprint && <Fingerprint value={r.fingerprint} />}{r.trace?.length > 0 && <TracePanel trace={r.trace} />}</Stack>
+      </Box>
+      <Snackbar open={!!toast} autoHideDuration={3500} onClose={() => setToast('')} message={toast} />
+    </>
+  );
+}
