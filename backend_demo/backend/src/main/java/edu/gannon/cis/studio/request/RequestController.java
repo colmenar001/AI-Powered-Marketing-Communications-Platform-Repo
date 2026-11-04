@@ -52,7 +52,7 @@ public class RequestController {
     }
 
     @PostMapping("/requests/{id}/submit")
-    public Map<String, Object> submit(@AuthenticationPrincipal Session user, @PathVariable long id) { return service.submit(user, id); }
+    public Map<String, Object> submit(@AuthenticationPrincipal Session user, @PathVariable long id) throws Exception { return service.submit(user, id); }
 
     @PostMapping("/requests/{id}/approve")
     public Map<String, Object> approve(@AuthenticationPrincipal Session user, @PathVariable long id, @RequestBody(required = false) CommentBody body) throws Exception {
@@ -60,7 +60,7 @@ public class RequestController {
     }
 
     @PostMapping("/requests/{id}/send-back")
-    public Map<String, Object> sendBack(@AuthenticationPrincipal Session user, @PathVariable long id, @RequestBody(required = false) CommentBody body) {
+    public Map<String, Object> sendBack(@AuthenticationPrincipal Session user, @PathVariable long id, @RequestBody(required = false) CommentBody body) throws Exception {
         return service.sendBack(user, id, body == null ? null : body.comment());
     }
 
