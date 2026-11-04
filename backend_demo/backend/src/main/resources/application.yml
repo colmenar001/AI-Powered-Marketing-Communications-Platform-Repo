@@ -1,0 +1,37 @@
+server:
+  port: 8080
+
+spring:
+  application.name: cis-content-studio
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/cis_studio}
+    username: ${DB_USER:cis_studio}
+    password: ${DB_PASSWORD:cis_studio}
+  flyway.enabled: true
+  servlet.multipart:
+    max-file-size: 20MB
+    max-request-size: 45MB
+
+management.endpoints.web.exposure.include: health
+management.endpoint.health.show-details: always
+
+claude:
+  api-key: ${ANTHROPIC_API_KEY:}
+  model: ${CLAUDE_MODEL:claude-sonnet-5-5}
+  max-tokens: 1500
+
+studio:
+  upload-dir: ${UPLOAD_DIR:uploads}
+  cors-origins: http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174
+  # Demo accounts created on first start. Change the passwords before anyone else uses this.
+  users:
+    - email: faculty@gannon.edu
+      name: Dr. Jordan Ellis
+      role: FACULTY
+      password: ${FACULTY_PASSWORD:ChangeMe-Faculty1}
+    - email: approver@gannon.edu
+      name: Department Approver
+      role: APPROVER
+      password: ${APPROVER_PASSWORD:ChangeMe-Approver1}
+
+logging.pattern.console: "%d{HH:mm:ss} %-5level %msg%n"

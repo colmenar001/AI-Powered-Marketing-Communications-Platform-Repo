@@ -1,0 +1,250 @@
+// Sample data shaped like the API contract. Used while VITE_USE_MOCK=true.
+// Placeholder paper, names and dates come from the Final System Design mockups.
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => new Date().toISOString();
+const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString();
+
+export const SAMPLE_FILES = [
+  { name: 'sample-research-paper.pdf', size: 5378, kind: 'pdf' },
+];
+
+const SAMPLE_FACTS = () => [
+  { key: 'Title', value: 'Efficient Model Compression for Edge AI', confirmed: true, source: 'sample-research-paper.pdf p.1' },
+  { key: 'Authors', value: 'Dr. Jordan Ellis and two co-authors', confirmed: true, source: 'sample-research-paper.pdf p.1' },
+  { key: 'Published', value: 'October 2026, Journal of Applied Edge Computing', confirmed: false, source: 'sample-research-paper.pdf p.1' },
+  { key: 'Main finding', value: 'Model size cut 74% with 97% of accuracy kept', confirmed: true, source: 'sample-research-paper.pdf p.6' },
+  { key: 'Link', value: 'doi.org/10.5555/jaec.2026.0412', confirmed: true, source: 'sample-research-paper.pdf p.1' },
+];
+
+// The first draft deliberately contains one wrong year so the demo shows a red sentence.
+const firstDraft = () => ({
+  headline: 'Smaller AI models, smarter edge devices',
+  summary: 'Dr. Jordan Ellis and two co-authors show how compressed AI models can run on low-power edge devices.',
+  body:
+    'New research from Dr. Jordan Ellis and two co-authors shows how compressed AI models can run on low-power edge devices. ' +
+    'The team cut model size by 74% while keeping 97% of the original accuracy. ' +
+    'The paper was published in 2025 in the Journal of Applied Edge Computing. ' +
+    'This work could change how campuses use AI in the classroom.',
+  cta: 'Read the full paper: doi.org/10.5555/jaec.2026.0412',
+  altText: 'Portrait of Dr. Jordan Ellis on a Gannon maroon Research Spotlight graphic.',
+});
+
+// ---------- the check engine (simplified copy of what Spring Boot does) ----------
+// Split into sentences without breaking on titles like "Dr." or on "doi.org".
+const splitSentences = (t) =>
+  t.replace(/\b(Dr|Mr|Ms|Mrs|Prof|St)\./g, '$1\u2024').replace(/\.(?=\S)/g, '\u2024')
+    .split(/(?<=[.!?])\s+/).map((x) => x.replace(/\u2024/g, '.').trim()).filter(Boolean);
+const MONTHS = /(January|February|March|April|May|June|July|August|September|October|November|December)/;
+
+function checkSentence(text, facts) {
+  const factText = facts.map((f) => f.value).join(' | ');
+  const pub = facts.find((f) => f.key === 'Published')?.value || '';
+  const cite = (k) => {
+    const f = facts.find((x) => x.key === k);
+    return f ? `${f.source}: "${f.value}"` : 'Confirmed key facts';
+  };
+  const years = text.match(/\b(19|20)\d{2}\b/g);
+  if (years) {
+    const ok = years.every((y) => pub.includes(y));
+    return ok
+      ? { status: 'supported', source: cite('Published') }
+      : { status: 'contradicted', source: `Contradicted. Source says: "${pub}"`, fix: { from: years.find((y) => !pub.includes(y)), to: (pub.match(MONTHS)?.[0] ? `${pub.match(MONTHS)[0]} ` : '') + (pub.match(/\b(19|20)\d{2}\b/)?.[0] || '') } };
+  }
+  const nums = text.match(/\d+(\.\d+)?%/g);
+  if (nums) {
+    const ok = nums.every((n) => factText.includes(n));
+    return ok ? { status: 'supported', source: cite('Main finding') } : { status: 'contradicted', source: `Contradicted. Source says: "${facts.find((f) => f.key === 'Main finding')?.value}"` };
+  }
+  if (/doi\.org\/\S+/.test(text)) {
+    const doi = text.match(/doi\.org\/[^\s]+/)[0].replace(/[.,]$/, '');
+    return factText.includes(doi) ? { status: 'supported', source: cite('Link') } : { status: 'contradicted', source: 'This link is not in your confirmed facts.' };
+  }
+  if (/Jordan Ellis|co-authors|Journal of Applied Edge Computing/.test(text)) return { status: 'supported', source: cite('Authors') };
+  if (text.split(' ').length < 4) return { status: 'none', source: 'Nothing to check.' };
+  return { status: 'unclear', source: 'General statement. No exact source sentence; allowed as a warning, the Approver decides.' };
+}
+
+function runChecks(r) {
+  const a = r.article;
+  const sentences = splitSentences(a.body).map((text) => ({ text, ...checkSentence(text, r.facts) }));
+  const red = sentences.filter((s) => s.status === 'contradicted').length;
+  const yellow = sentences.filter((s) => s.status === 'unclear').length;
+  const words = a.body.split(/\s+/).filter(Boolean).length;
+  const checks = [
+    { level: red ? 'block' : 'ok', label: red ? `Fact check: ${red} sentence${red > 1 ? 's' : ''} contradict your paper (blocking)` : 'Fact check: every factual sentence matches your paper' },
+    ...(yellow ? [{ level: 'warn', label: `${yellow} general statement${yellow > 1 ? 's' : ''} for the Approver to judge` }] : []),
+    { level: a.headline.length <= 70 ? 'ok' : 'warn', label: `Headline ${a.headline.length} / 70 characters` },
+    { level: words >= 40 && words <= 600 ? 'ok' : 'warn', label: `Article length ${words} words (40 to 600)` },
+    { level: /Dr\. Jordan Ellis/.test(a.body) ? 'ok' : 'warn', label: 'Gannon naming: full name and title on first mention' },
+    { level: a.altText ? 'ok' : 'block', label: a.altText ? 'Alt text added to the header image' : 'Header image needs alt text' },
+    { level: 'ok', label: 'Header image contrast 9.1 : 1 passes WCAG AA' },
+    { level: 'ok', label: 'No student data found' },
+  ];
+  r.sentences = sentences;
+  r.checks = checks;
+  r.blocked = checks.some((c) => c.level === 'block');
+  return r;
+}
+
+// ---------- in-memory store ----------
+let nextId = 21;
+const store = [
+  { requestId: 17, title: 'Cybersecurity club wins regional CTF', contentType: 'Achievement', channel: 'website', status: 'Published', owner: 'faculty@gannon.edu', updatedAt: daysAgo(6), publishOn: daysAgo(6).slice(0, 10), sample: true,
+    facts: [], article: { headline: 'Gannon cybersecurity club places first at regional CTF', summary: 'Sample published article.', body: 'Sample article body.', cta: 'Meet the club.', altText: 'Club photo' }, trace: [] },
+  { requestId: 18, title: 'New this spring: CIS 480 Applied AI', contentType: 'New course', channel: 'website', status: 'Published', owner: 'faculty@gannon.edu', updatedAt: daysAgo(2), publishOn: daysAgo(2).slice(0, 10), sample: true,
+    facts: [], article: { headline: 'New this spring: CIS 480 Applied AI', summary: 'Sample published article.', body: 'Sample article body.', cta: 'See the course page.', altText: 'Course graphic' }, trace: [] },
+  { requestId: 19, title: 'Senior design showcase', contentType: 'Event or talk', channel: 'website', status: 'In review', owner: 'faculty@gannon.edu', updatedAt: daysAgo(1), sample: true,
+    facts: [{ key: 'When', value: 'December 3, 2026', confirmed: true, source: 'showcase-flyer.pdf p.1' }],
+    article: { headline: 'Senior design teams show their work', summary: 'CIS seniors present their year-long projects on December 3, 2026.', body: 'CIS seniors present their year-long projects to faculty, families and employers. The showcase takes place on December 3, 2026.', cta: 'See the projects.', altText: 'Students presenting a poster' }, trace: [] },
+];
+store.forEach((r) => r.facts.length && runChecks(r));
+
+const find = (id) => {
+  const r = store.find((x) => x.requestId === Number(id));
+  if (!r) throw { status: 404, message: 'Request not found.' };
+  return r;
+};
+const copy = (r) => JSON.parse(JSON.stringify(r));
+
+async function sha256(text) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch { return '3f9a7c21e04bd85a6c1f92e7a40d3b15e8c6f0a29d7b4e1c5a8f3d6b2e9c0714'; }
+}
+
+export const mock = {
+  async login(email, password) {
+    await wait(350);
+    if (!/@gannon\.edu$/i.test(email)) throw { status: 401, message: 'Use your Gannon email address.' };
+    if (!password) throw { status: 401, message: 'Enter your password.' };
+    return { twoFactorRequired: true, pendingToken: 'pending-demo' };
+  },
+  async verify2fa(code, email) {
+    await wait(350);
+    if (!/^\d{6}$/.test(code)) throw { status: 401, message: 'Enter the 6-digit code from your authenticator app.' };
+    const approver = /^approver/i.test(email);
+    return { token: 'demo-token', user: { email, role: approver ? 'APPROVER' : 'FACULTY', name: approver ? 'Department Approver' : 'Dr. Jordan Ellis' } };
+  },
+  async listRequests() {
+    await wait(200);
+    return store.map(copy).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  },
+  async suggestions() {
+    await wait(200);
+    return [{ id: 'p1', title: 'Efficient Model Compression for Edge AI', who: 'Dr. Jordan Ellis', found: 'Crossref', date: 'October 2026' }];
+  },
+  async getRequest(id) { await wait(150); return copy(find(id)); },
+
+  // Step 4: upload files -> scan, extract text, scrub student data, find key facts
+  async createRequest({ answers, channels, template, headline, files, owner }) {
+    await wait(1400);
+    const r = {
+      requestId: nextId++, title: 'Efficient Model Compression for Edge AI', contentType: answers.type, channel: channels[0],
+      answers, template, graphicHeadline: headline, owner, status: 'Draft', updatedAt: now(),
+      files: (files?.length ? files : SAMPLE_FILES).map((f) => ({ name: f.name, size: f.size, scan: 'clean' })),
+      privacy: { removed: 2, note: '1 student ID and 1 student email were found in the acknowledgments and removed before anything was sent to the AI.' },
+      facts: SAMPLE_FACTS(),
+      trace: [
+        { step: 'Check sign-in and role', tech: 'Spring Security', ms: 8, detail: 'Faculty role, 2FA verified' },
+        { step: 'Save request and files', tech: 'PostgreSQL', ms: 15, detail: 'CONTENT_REQUEST, REQUEST_CHANNEL, DOCUMENT, uploads/' },
+        { step: 'Read the PDF', tech: 'Apache PDFBox', ms: 118, detail: '812 words from 2 pages' },
+        { step: 'Remove student data', tech: 'Redaction filter', ms: 6, detail: '1 student ID, 1 email removed before any AI call' },
+        { step: 'Find key facts', tech: 'Fact extractor', ms: 34, detail: '5 facts saved to KEY_FACT for you to confirm' },
+      ],
+    };
+    store.push(r);
+    return copy(r);
+  },
+
+  // Step 5-6: confirmed facts -> background search -> Claude -> checks
+  async generate(id, facts) {
+    await wait(2600);
+    const r = find(id);
+    r.facts = facts;
+    r.article = firstDraft();
+    r.article.headline = r.graphicHeadline || r.article.headline;
+    r.version = 1;
+    r.status = 'Needs review';
+    r.updatedAt = now();
+    r.trace = [
+      { step: 'Find background', tech: 'PostgreSQL full-text search', ms: 22, detail: 'Faculty profile and program page' },
+      { step: 'Check for duplicates', tech: 'PostgreSQL', ms: 9, detail: 'No similar post in the last 90 days' },
+      { step: 'Build AI instructions', tech: 'Spring Boot', ms: 4, detail: 'Brand rules + Website rules + answers + confirmed facts' },
+      { step: 'Write the article', tech: 'Claude API', ms: 6240, detail: 'claude-sonnet-5-5, JSON reply validated' },
+      { step: 'Check every sentence', tech: 'Fact-check engine', ms: 41, detail: 'Numbers, dates, names, links vs. your facts' },
+      { step: 'Brand and accessibility rules', tech: 'Check engine', ms: 12, detail: 'Naming, length, alt text, contrast' },
+      { step: 'Save draft version 1', tech: 'PostgreSQL', ms: 11, detail: 'DRAFT, SENTENCE_CHECK, CHECK_RESULT' },
+    ];
+    runChecks(r);
+    return copy(r);
+  },
+
+  async saveDraft(id, article) {
+    await wait(600);
+    const r = find(id);
+    r.article = article;
+    r.version = (r.version || 1) + 1;
+    r.updatedAt = now();
+    r.trace = [
+      { step: `Save draft version ${r.version}`, tech: 'PostgreSQL', ms: 10, detail: 'DRAFT, EDIT_HISTORY' },
+      { step: 'Re-check changed sentences', tech: 'Fact-check engine', ms: 33, detail: 'Only the edited sentences' },
+    ];
+    runChecks(r);
+    return copy(r);
+  },
+
+  async submit(id) {
+    await wait(500);
+    const r = find(id);
+    if (r.blocked) throw { status: 409, message: 'Fix the red sentence or blocking issue before submitting.' };
+    r.status = 'In review';
+    r.updatedAt = now();
+    return copy(r);
+  },
+
+  async approve(id, role, comment) {
+    await wait(600);
+    if (role !== 'APPROVER') throw { status: 403, message: 'Only the Approver can approve. (403 Forbidden)' };
+    const r = find(id);
+    if (r.blocked) throw { status: 409, message: 'Approval blocked: a claim contradicts the source.' };
+    r.status = 'Approved';
+    r.comment = comment;
+    r.fingerprint = await sha256(JSON.stringify(r.article));
+    r.updatedAt = now();
+    r.trace = [
+      { step: 'Check approver role', tech: 'Spring Security', ms: 7, detail: 'APPROVER, not the submitter' },
+      { step: 'Fingerprint approved version', tech: 'SHA-256', ms: 2, detail: `${r.fingerprint.slice(0, 16)}…` },
+      { step: 'Save approval', tech: 'PostgreSQL', ms: 10, detail: 'APPROVAL, AUDIT_LOG' },
+      { step: 'Email the faculty member', tech: 'Gannon email', ms: 120, detail: 'Your Website post was approved' },
+    ];
+    return copy(r);
+  },
+
+  async sendBack(id, comment) {
+    await wait(400);
+    const r = find(id);
+    r.status = 'Sent back';
+    r.comment = comment || 'Please revise.';
+    r.updatedAt = now();
+    return copy(r);
+  },
+
+  async publish(id, date) {
+    await wait(700);
+    const r = find(id);
+    const today = new Date().toISOString().slice(0, 10);
+    r.publishOn = date;
+    r.status = date <= today ? 'Published' : 'Scheduled';
+    r.updatedAt = now();
+    r.trace = [
+      { step: 'Re-check approval fingerprint', tech: 'SHA-256', ms: 2, detail: 'Matches the approved version' },
+      { step: r.status === 'Published' ? 'Publish to CIS News' : 'Schedule for CIS News', tech: 'PostgreSQL', ms: 9, detail: `SITE_POST, ${date}` },
+      { step: 'Serve on the public site', tech: 'Public news API', ms: 5, detail: 'GET /api/public/news' },
+    ];
+    return copy(r);
+  },
+
+  async health() { await wait(250); return { api: 'UP', database: 'UP', claude: 'UP', mode: 'mock' }; },
+};
