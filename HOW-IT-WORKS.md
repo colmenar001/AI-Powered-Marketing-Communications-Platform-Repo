@@ -315,9 +315,13 @@ at the repo root.
    and sends it back to the browser encrypted.
 ```
 
-- **Why no CORS change was needed.** In `--mode https` the dashboard calls `https://localhost/api/...` (its own address)
-  and the news site calls `https://news.localhost/api/...`. The browser sees one origin per app, so the CORS list in the
-  backend is not involved. The files that set this are `frontend_demo/*/.env.https`.
+- **Why the CORS list in the backend did not need to change.** In `--mode https` the dashboard calls `https://localhost/api/...`
+  (its own address) and the news site calls `https://news.localhost/api/...`, so the browser treats each as same-origin.
+  The files that set this are `frontend_demo/*/.env.https`. **There is one catch:** the browser still sends an
+  `Origin: https://localhost` header, and Spring Boot only sees plain HTTP from Caddy, so it would call that
+  header cross-origin and answer `403 Invalid CORS request`. The `Caddyfile` therefore removes the `Origin` header
+  on requests to the backend (`header_up -Origin`, in the `(backend)` snippet). Without it, every sign-in from the
+  HTTPS page fails with "Request failed with status code 403".
 - **The public site is fenced in.** On `news.localhost` only `/api/public/*` reaches the backend. A request to
   `/api/auth/login` or `/api/requests` there never gets to Spring Boot.
 - **What HTTPS protects.** Passwords, the 2FA code, session tokens and article text are encrypted in transit.
@@ -477,6 +481,7 @@ Stand-ins and limits (be honest about these in the demo):
 | `502 Bad Gateway` on `https://localhost` | Caddy is running but the dashboard (5173) or backend (8080) behind it is not |
 | Certificate warning / `ERR_CERT_AUTHORITY_INVALID` | `caddy trust` has not been done on this Mac (run it in a normal Terminal) |
 | Network errors, or "blocked: mixed content", on an HTTPS page | the frontend was started without `--mode https`, so it calls `http://localhost:8080` |
+| "Request failed with status code 403" on sign-in at `https://localhost` | the backend rejected the browser's `Origin` header (`403 Invalid CORS request`, no JSON message, so the UI shows the generic text). Check the `(backend)` snippet with `header_up -Origin` is in the running `Caddyfile` (`curl -s localhost:2019/config/ \| grep -c Origin`), then `caddy reload --config Caddyfile`. Also happens if an old tab still calls `http://localhost:8080`: hard-refresh it |
 
 ---
 
