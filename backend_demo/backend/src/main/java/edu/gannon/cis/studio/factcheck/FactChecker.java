@@ -24,7 +24,13 @@ public class FactChecker {
 
     private static final Pattern YEAR = Pattern.compile("\\b(19|20)\\d{2}\\b");
     private static final Pattern NUMBER = Pattern.compile("\\b\\d+(?:\\.\\d+)?%|\\b\\d{2,}(?:\\.\\d+)?\\b");
-    private static final Pattern LINK = Pattern.compile("(?:https?://)?(?:doi\\.org|www\\.)\\S+");
+    /**
+     * Any web address or bare domain: https://..., www.example.org, doi.org/10.1/x, something.example.com.
+     * Not preceded by a letter, digit, @, dot or dash (so emails and "Ph.D." are not links).
+     */
+    private static final Pattern LINK = Pattern.compile(
+        "(?<![\\w@.-])(?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,}(?::\\d+)?(?:/\\S*)?(?![\\w-])",
+        Pattern.CASE_INSENSITIVE);
     private static final Pattern PERSON = Pattern.compile("\\bDr\\. [A-Z][a-z]+(?: [A-Z][a-z]+)?");
     private static final Pattern MONTH = Pattern.compile("(January|February|March|April|May|June|July|August|September|October|November|December)");
 
@@ -58,7 +64,7 @@ public class FactChecker {
         checks.add(check(red > 0 ? "block" : "ok", red > 0
             ? "Fact check: " + red + " sentence" + (red > 1 ? "s contradict" : " contradicts") + " your paper"
             : "Fact check: every factual sentence matches your paper"));
-        if (yellow > 0) checks.add(check("warn", yellow + " general statement" + (yellow > 1 ? "s" : "") + " for the Approver to judge"));
+        if (yellow > 0) checks.add(check("warn", yellow + " general statement" + (yellow > 1 ? "s" : "") + " to double-check before you publish"));
 
         // The summary and call to action are checked too, but only for hard facts.
         for (var part : List.of(Map.entry("Summary", a.summary()), Map.entry("Call to action", a.cta()))) {
@@ -100,7 +106,7 @@ public class FactChecker {
         if (tokens.isEmpty()) {
             boolean general = text.split("\\s+").length >= 6;
             r.put("status", general ? "unclear" : "none");
-            r.put("source", general ? "General statement. No exact source sentence; allowed as a warning, the Approver decides." : "Nothing to check.");
+            r.put("source", general ? "General statement. No exact source sentence; allowed as a warning; check it before you publish." : "Nothing to check.");
             return r;
         }
 
@@ -109,11 +115,13 @@ public class FactChecker {
             String tok = tokens.get(i).replaceAll("[.,;)]+$", "");
             String kind = kinds.get(i);
             String needle = kind.equals("person") ? tok.substring(tok.lastIndexOf(' ') + 1) : tok;
-            needle = needle.replaceFirst("^https?://", "");
+            needle = needle.replaceFirst("(?i)^https?://", "").replaceFirst("(?i)^www\\.", "").replaceFirst("/+$", "");
             boolean exact = !kind.equals("link");
             Fact f = findFact(facts, needle, exact);
             if (f != null) { if (source == null) source = f.source() + ": \"" + f.value() + "\""; continue; }
-            String cite = findInPages(pages, needle, fileName, exact);
+            // Links are trusted only from the confirmed facts, never from the PDF text: an injected
+            // link lives in the PDF itself, so finding it there must not turn it green.
+            String cite = kind.equals("link") ? null : findInPages(pages, needle, fileName, exact);
             if (cite != null) { if (source == null) source = cite; continue; }
             if (kind.equals("person")) {
                 if (status.equals("supported")) { status = "unclear"; source = "\"" + tok + "\" is not in your confirmed facts."; }
@@ -129,6 +137,8 @@ public class FactChecker {
                     Matcher mo = MONTH.matcher(date.value());
                     r.put("fix", Map.of("from", tok, "to", (!hasMonth && mo.find() ? mo.group() + " " : "") + y.group()));
                 }
+            } else if (kind.equals("link")) {
+                source = "Contradicted. The link \"" + tok + "\" is not in your confirmed facts. Links must come from your confirmed facts.";
             } else {
                 source = "Contradicted. \"" + tok + "\" is not in your confirmed facts or your document.";
             }

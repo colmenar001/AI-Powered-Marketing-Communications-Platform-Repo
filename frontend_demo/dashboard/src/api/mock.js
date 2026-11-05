@@ -137,13 +137,13 @@ export const mock = {
   },
   async getRequest(id) { await wait(150); return copy(find(id)); },
 
-  // Step 4: upload files -> scan, extract text, scrub student data, find key facts
+  // Step 4: upload files -> check type and size, extract text, scrub student data, find key facts
   async createRequest({ answers, channels, template, headline, files, owner }) {
     await wait(1400);
     const r = {
       requestId: nextId++, title: 'Efficient Model Compression for Edge AI', contentType: answers.type, channel: channels[0],
       answers, template, graphicHeadline: headline, owner, status: 'Draft', updatedAt: now(),
-      files: (files?.length ? files : SAMPLE_FILES).map((f) => ({ name: f.name, size: f.size, scan: 'clean' })),
+      files: (files?.length ? files : SAMPLE_FILES).map((f) => ({ name: f.name, size: f.size, scan: 'checked' })),
       privacy: { removed: 2, note: '1 student ID and 1 student email were found in the acknowledgments and removed before anything was sent to the AI.' },
       facts: SAMPLE_FACTS(),
       trace: [
@@ -226,7 +226,6 @@ export const mock = {
       { step: 'Check approver role', tech: 'Spring Security', ms: 7, detail: 'APPROVER, not the submitter' },
       { step: 'Fingerprint approved version', tech: 'SHA-256', ms: 2, detail: `${r.fingerprint.slice(0, 16)}…` },
       { step: 'Save approval', tech: 'PostgreSQL', ms: 10, detail: 'APPROVAL, AUDIT_LOG' },
-      { step: 'Email the faculty member', tech: 'Gannon email', ms: 120, detail: 'Your Website post was approved' },
     ];
     return copy(r);
   },

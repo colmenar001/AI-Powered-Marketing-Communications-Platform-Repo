@@ -201,7 +201,7 @@ export default function NewRequest() {
           ) : (
             <Stack spacing={2.5}>
               <Box sx={{ border: `2px dashed ${brand.line}`, bgcolor: brand.band, p: 2 }}>
-                {req.files.map((f) => <Typography key={f.name} sx={{ fontFamily: fonts.mono, fontSize: 13 }}>{f.name} · {kb(f.size)} · scanned, {f.scan}</Typography>)}
+                {req.files.map((f) => <Typography key={f.name} sx={{ fontFamily: fonts.mono, fontSize: 13 }}>{f.name} · {kb(f.size)} · {f.scan || 'checked'}</Typography>)}
               </Box>
               <Alert severity="warning" sx={{ borderLeft: '3px solid #B26A00' }}>Privacy check: {req.privacy.note}</Alert>
               <Box>

@@ -5,14 +5,14 @@ import { api, API_URL, USE_MOCK } from '../api';
 import { brand, fonts } from '../theme';
 
 const stack = [
-  ['Tier 1 · Browser', 'Content dashboard', 'React + Vite, Material UI', 'This app: sign-in, requests, review, publishing', ':5173'],
-  ['Tier 1 · Browser', 'CIS News website', 'HTML, CSS, JavaScript', 'Public page that lists Published articles', ':5174'],
-  ['Tier 2 · Server', 'Application server', 'Java 21 + Spring Boot', 'REST API that runs every step', ':8080'],
-  ['Tier 2 · Server', 'Sign-in and roles', 'Spring Security, BCrypt, 2FA', 'Checks who you are and what you can do', ''],
+  ['Tier 1 · Browser', 'Content dashboard', 'React 18 + Vite, Material UI, axios, React Router', 'This app: sign-in, requests, review, publishing', ':5173'],
+  ['Tier 1 · Browser', 'CIS News website', 'React 18 + Vite, React Router, CSS', 'Public page that lists Published articles', ':5174'],
+  ['Tier 2 · Server', 'Application server', 'Java 21 + Spring Boot 3.3', 'REST API that runs every step; health at /actuator/health, API docs at /swagger-ui.html', ':8080'],
+  ['Tier 2 · Server', 'Sign-in and roles', 'Spring Security, Argon2id, TOTP 2FA', 'Checks who you are and what you can do', ''],
   ['Tier 2 · Server', 'Document reading', 'Apache PDFBox', 'Pulls text from the uploaded PDF', ''],
-  ['Tier 2 · Server', 'Data protection', 'Redaction filter', 'Removes student data before the AI call', ''],
-  ['Tier 2 · Server', 'Fact-check', 'OpenNLP + Java rules', 'Checks dates, numbers, names against the PDF', ''],
-  ['Tier 3 · Data', 'Database', 'PostgreSQL + full-text search', 'Requests, articles, claims, approvals, audit log', ':5432'],
+  ['Tier 2 · Server', 'Data protection', 'Java regex redaction filter', 'Removes student data before the AI call', ''],
+  ['Tier 2 · Server', 'Fact-check', 'Plain Java rules', 'Checks dates, numbers, names against the PDF', ''],
+  ['Tier 3 · Data', 'Database', 'PostgreSQL + full-text search, Flyway, Spring JDBC', 'Requests, articles, sentence checks, fingerprints, audit log', ':5432'],
   ['Tier 3 · Data', 'File storage', 'uploads/ folder', 'Uploaded PDFs', ''],
   ['Outside', 'AI model (LLM)', 'Claude API · claude-sonnet-5-5', 'Writes the article, returns JSON', 'HTTPS'],
 ];
