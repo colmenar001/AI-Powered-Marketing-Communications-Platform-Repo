@@ -14,7 +14,7 @@ const stack = [
   ['Tier 2 · Server', 'Fact-check', 'OpenNLP + Java rules', 'Checks dates, numbers, names against the PDF', ''],
   ['Tier 3 · Data', 'Database', 'PostgreSQL + full-text search', 'Requests, articles, claims, approvals, audit log', ':5432'],
   ['Tier 3 · Data', 'File storage', 'uploads/ folder', 'Uploaded PDFs', ''],
-  ['Outside', 'AI model (LLM)', 'Claude API · claude-sonnet-5-5', 'Writes the article, returns JSON', 'HTTPS'],
+  ['Outside', 'AI model (LLM)', 'Claude API · claude-haiku-4-5', 'Writes the article, returns JSON', 'HTTPS'],
 ];
 
 export default function TechStack() {

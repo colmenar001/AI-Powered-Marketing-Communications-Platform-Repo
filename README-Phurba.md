@@ -78,7 +78,7 @@ An **AI-powered content management system** for Gannon University's CIS departme
  │  Database      │  │  (External Cloud)      │
  │  Port 5432     │  │                        │
  │                │  │  api.anthropic.com     │
- │  10 tables     │  │  claude-sonnet-5-5     │
+ │  10 tables     │  │  claude-haiku-4-5      │
  │  storing all   │  │                        │
  │  app data      │  │  Two AI calls:         │
  │                │  │  1. Extract facts      │
@@ -219,7 +219,7 @@ VITE_API_URL=http://localhost:8080
 - **Protocol:** HTTPS POST request
 - **URL:** `https://api.anthropic.com/v1/messages`
 - **Authentication:** `x-api-key` header with the `ANTHROPIC_API_KEY` environment variable
-- **Model:** `claude-sonnet-5-5` (configurable in `application.yml`)
+- **Model:** `claude-haiku-4-5` (configurable in `application.yml`)
 - **Max tokens:** 1500 per call
 - **Response format:** JSON — our code validates it and extracts the content
 
@@ -608,7 +608,7 @@ Our code sends:
     Content-Type: application/json
   Body:
     {
-      "model": "claude-sonnet-5-5",
+      "model": "claude-haiku-4-5",
       "max_tokens": 1500,
       "system": "<system prompt with instructions>",
       "messages": [{"role": "user", "content": "<document>PDF text here</document>"}]

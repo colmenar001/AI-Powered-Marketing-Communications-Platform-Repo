@@ -6,6 +6,9 @@ import edu.gannon.cis.studio.common.ApiException;
 import edu.gannon.cis.studio.config.ClaudeProperties;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -21,6 +24,12 @@ import org.springframework.web.client.RestClientResponseException;
 @Component
 public class ClaudeClient {
     public record Reply(JsonNode json, int outputTokens) {}
+
+    private static final Logger log = LoggerFactory.getLogger(ClaudeClient.class);
+    /** Rate limited (429), overloaded (529) or a temporary server error: worth retrying a couple of times. */
+    private static final Set<Integer> RETRYABLE = Set.of(429, 500, 502, 503, 504, 529);
+    private static final int MAX_RETRIES = 2;
+    private static final long MAX_WAIT_MS = 10_000; // keeps the whole call well under the dashboard's 60 s timeout
 
     private final ClaudeProperties props;
     private final ObjectMapper mapper;
@@ -46,22 +55,53 @@ public class ClaudeClient {
             "system", system,
             "messages", List.of(Map.of("role", "user", "content", user)));
         JsonNode res;
-        try {
-            res = http.post().uri("/v1/messages")
-                .header("x-api-key", props.apiKey())
-                .header("anthropic-version", "2023-06-01")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body)
-                .retrieve()
-                .body(JsonNode.class);
-        } catch (RestClientResponseException e) {
-            throw new ApiException(502, "The Claude API answered " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString());
-        } catch (RestClientException e) {
-            throw new ApiException(502, "Could not reach the Claude API: " + e.getMessage());
+        for (int attempt = 0; ; attempt++) {
+            try {
+                res = http.post().uri("/v1/messages")
+                    .header("x-api-key", props.apiKey())
+                    .header("anthropic-version", "2023-06-01")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+                break;
+            } catch (RestClientResponseException e) {
+                int status = e.getStatusCode().value();
+                boolean busy = status == 429 || status == 529;
+                if (!RETRYABLE.contains(status) || attempt == MAX_RETRIES) {
+                    if (busy) throw new ApiException(503, "The Claude API is busy right now. Wait a minute and try again.");
+                    throw new ApiException(502, "The Claude API answered " + status + ": " + e.getResponseBodyAsString());
+                }
+                long waitMs = retryDelayMs(e.getResponseHeaders() == null ? null : e.getResponseHeaders().getFirst("retry-after"), attempt);
+                log.warn("[Claude API] answered {}, retrying in {} ms (retry {} of {})", status, waitMs, attempt + 1, MAX_RETRIES);
+                sleep(waitMs);
+            } catch (RestClientException e) {
+                throw new ApiException(502, "Could not reach the Claude API: " + e.getMessage());
+            }
         }
         StringBuilder text = new StringBuilder();
         for (JsonNode block : res.path("content")) if ("text".equals(block.path("type").asText())) text.append(block.path("text").asText());
         return new Reply(parseJson(text.toString()), res.path("usage").path("output_tokens").asInt());
+    }
+
+    /** Waits as long as the API's retry-after header says (capped), or 1 s, 2 s, ... when there is none. */
+    private static long retryDelayMs(String retryAfter, int attempt) {
+        long fallback = 1000L << attempt;
+        if (retryAfter == null) return fallback;
+        try {
+            return Math.min(MAX_WAIT_MS, Math.max(0, (long) (Double.parseDouble(retryAfter.trim()) * 1000)));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(503, "The request was cancelled while waiting for the Claude API.");
+        }
     }
 
     /** Claude is told to answer with JSON only; this also tolerates ```json fences around it. */

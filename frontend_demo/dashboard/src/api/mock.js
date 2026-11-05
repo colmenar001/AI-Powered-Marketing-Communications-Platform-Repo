@@ -172,7 +172,7 @@ export const mock = {
       { step: 'Find background', tech: 'PostgreSQL full-text search', ms: 22, detail: 'Faculty profile and program page' },
       { step: 'Check for duplicates', tech: 'PostgreSQL', ms: 9, detail: 'No similar post in the last 90 days' },
       { step: 'Build AI instructions', tech: 'Spring Boot', ms: 4, detail: 'Brand rules + Website rules + answers + confirmed facts' },
-      { step: 'Write the article', tech: 'Claude API', ms: 6240, detail: 'claude-sonnet-5-5, JSON reply validated' },
+      { step: 'Write the article', tech: 'Claude API', ms: 6240, detail: 'claude-haiku-4-5, JSON reply validated' },
       { step: 'Check every sentence', tech: 'Fact-check engine', ms: 41, detail: 'Numbers, dates, names, links vs. your facts' },
       { step: 'Brand and accessibility rules', tech: 'Check engine', ms: 12, detail: 'Naming, length, alt text, contrast' },
       { step: 'Save draft version 1', tech: 'PostgreSQL', ms: 11, detail: 'DRAFT, SENTENCE_CHECK, CHECK_RESULT' },

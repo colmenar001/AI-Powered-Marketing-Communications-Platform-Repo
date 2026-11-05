@@ -4,22 +4,22 @@ Three apps that run together on one laptop for the Website channel:
 
 | Folder | What | Tech | Port | Owner |
 | --- | --- | --- | --- | --- |
-| `frontend_demo/dashboard/` | Faculty and Approver dashboard | React + Vite, Material UI | 5173 | Victoria |
-| `frontend_demo/news-site/` | Public Gannon CIS News website | React + Vite, hand-coded CSS | 5174 | Victoria |
-| `backend_demo/backend/` | REST API, workflow, fact-check, Claude calls | Java 21, Spring Boot, PostgreSQL, PDFBox, Claude API | 8080 | Phurba (security: Jaeven, Pal) |
+| `dashboard/` | Faculty and Approver dashboard | React + Vite, Material UI | 5173 | Victoria |
+| `news-site/` | Public Gannon CIS News website | React + Vite, hand-coded CSS | 5174 | Victoria |
+| `backend/` | REST API, workflow, fact-check, Claude calls | Java 21, Spring Boot, PostgreSQL, PDFBox, Claude API | 8080 | Phurba (security: Jaeven, Pal) |
 | `demo/` | Sample research paper and prompt-injection test PDF | | | |
 
 ## Run the whole system (4 terminals)
 
 ```bash
-# 1. Backend (see backend_demo/backend/README.md for one-time setup: Java 21, Maven, PostgreSQL, API key)
-cd backend_demo/backend && export ANTHROPIC_API_KEY=sk-ant-... && mvn spring-boot:run
+# 1. Backend (see backend/README.md for one-time setup: Java 21, Maven, PostgreSQL, API key)
+cd backend && export ANTHROPIC_API_KEY=sk-ant-... && mvn spring-boot:run
 
 # 2. Dashboard, connected to the backend
-cd frontend_demo/dashboard && npm install && printf 'VITE_USE_MOCK=false\nVITE_API_URL=http://localhost:8080\n' > .env && npm run dev
+cd dashboard && npm install && printf 'VITE_USE_MOCK=false\nVITE_API_URL=http://localhost:8080\n' > .env && npm run dev
 
 # 3. CIS News website, connected to the backend
-cd frontend_demo/news-site && npm install && cp .env.example .env && npm run dev
+cd news-site && npm install && cp .env.example .env && npm run dev
 ```
 
 Open http://localhost:5173 (dashboard) and http://localhost:5174 (news site).

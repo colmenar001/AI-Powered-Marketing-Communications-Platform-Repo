@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.gannon.cis.studio.ai.ClaudeClient;
+import edu.gannon.cis.studio.ai.ClaudeRateLimiter;
 import edu.gannon.cis.studio.ai.Prompts;
 import edu.gannon.cis.studio.auth.Session;
 import edu.gannon.cis.studio.common.ApiException;
@@ -50,13 +51,14 @@ public class RequestService {
     private final PdfReader pdf;
     private final Redactor redactor;
     private final ClaudeClient claude;
+    private final ClaudeRateLimiter limiter;
     private final FactChecker checker;
     private final AuditLog audit;
 
     public RequestService(JdbcTemplate db, ObjectMapper mapper, FileStorage storage, PdfReader pdf, Redactor redactor,
-                          ClaudeClient claude, FactChecker checker, AuditLog audit) {
+                          ClaudeClient claude, ClaudeRateLimiter limiter, FactChecker checker, AuditLog audit) {
         this.db = db; this.mapper = mapper; this.storage = storage; this.pdf = pdf; this.redactor = redactor;
-        this.claude = claude; this.checker = checker; this.audit = audit;
+        this.claude = claude; this.limiter = limiter; this.checker = checker; this.audit = audit;
     }
 
     // ---------------------------------------------------------------- step 4: upload and find facts
@@ -75,6 +77,7 @@ public class RequestService {
         }
         if (paper == null) throw ApiException.badRequest("Add the PDF this article is based on. Only PDFs are read in this version.");
         trace.step("Check file types and sizes", "Spring Boot", files.size() + " file(s), under 20 MB each");
+        limiter.acquire(user.email());   // before anything is saved, so a rejected request leaves nothing behind
 
         Map<String, Object> answers = meta.answers() == null ? Map.of() : meta.answers();
         Long id = db.queryForObject(
@@ -135,6 +138,7 @@ public class RequestService {
         if (!"Draft".equals(req.get("status"))) throw ApiException.conflict("This request already has a draft.");
         if (facts == null || facts.isEmpty() || facts.stream().anyMatch(f -> !Boolean.TRUE.equals(f.confirmed())))
             throw ApiException.badRequest("Confirm every key fact first.");
+        limiter.acquire(user.email());
         Trace trace = new Trace();
 
         db.update("DELETE FROM key_fact WHERE request_id = ?", id);
