@@ -315,9 +315,19 @@ at the repo root.
    and sends it back to the browser encrypted.
 ```
 
-- **Why no CORS change was needed.** In `--mode https` the dashboard calls `https://localhost/api/...` (its own address)
-  and the news site calls `https://news.localhost/api/...`. The browser sees one origin per app, so the CORS list in the
-  backend is not involved. The files that set this are `frontend_demo/*/.env.https`.
+- **Why the CORS list in the backend did not need to change.** In `--mode https` the dashboard calls `https://localhost/api/...`
+  (its own address) and the news site calls `https://news.localhost/api/...`, so the browser treats each as same-origin.
+  The files that set this are `frontend_demo/*/.env.https`. **There is one catch:** the browser still sends an
+  `Origin: https://localhost` header, and Spring Boot only sees plain HTTP from Caddy, so it would call that
+  header cross-origin and answer `403 Invalid CORS request`. The `Caddyfile` therefore removes the `Origin` header
+  on requests to the backend (`header_up -Origin`, in the `(backend)` snippet). Without it, every sign-in from the
+  HTTPS page fails with "Request failed with status code 403".
+  **Trade-off:** this removes Spring's `Origin`-based 403 for every request that comes through Caddy, so the CORS allow-list no longer
+  guards the HTTPS path. That is acceptable here because sign-in state is a bearer token in an `Authorization` header, not a cookie
+  (`TokenFilter`, stateless sessions), so another website cannot attach your token, and Caddy adds no CORS response headers, so
+  the browser still stops other sites from reading the answers. It would **not** be acceptable if the app ever moved to cookie sessions.
+  Keep every route to the backend on the `(backend)` snippet. The cleaner long-term fix is `server.forward-headers-strategy: framework`
+  in the backend, so Spring honours Caddy's `X-Forwarded-Proto` and `X-Forwarded-Host` and sees the request as same-origin (not yet tried).
 - **The public site is fenced in.** On `news.localhost` only `/api/public/*` reaches the backend. A request to
   `/api/auth/login` or `/api/requests` there never gets to Spring Boot.
 - **What HTTPS protects.** Passwords, the 2FA code, session tokens and article text are encrypted in transit.
@@ -477,6 +487,7 @@ Stand-ins and limits (be honest about these in the demo):
 | `502 Bad Gateway` on `https://localhost` | Caddy is running but the dashboard (5173) or backend (8080) behind it is not |
 | Certificate warning / `ERR_CERT_AUTHORITY_INVALID` | `caddy trust` has not been done on this Mac (run it in a normal Terminal) |
 | Network errors, or "blocked: mixed content", on an HTTPS page | the frontend was started without `--mode https`, so it calls `http://localhost:8080` |
+| "Request failed with status code 403" on sign-in at `https://localhost` | the backend rejected the browser's `Origin` header (`403 Invalid CORS request`, no JSON message, so the UI shows the generic text). Test it like a browser would: `curl -sk -o /dev/null -w "%{http_code}\n" -X POST https://localhost/api/auth/login -H "Origin: https://localhost" -H "Content-Type: application/json" -d '{}'`. **401** is healthy (the `Origin` header is removed before Spring sees it); **403** means it still reaches Spring, so run `caddy reload --config Caddyfile` from the repo root and test again. Also happens if an old tab still calls `http://localhost:8080`: hard-refresh it |
 
 ---
 

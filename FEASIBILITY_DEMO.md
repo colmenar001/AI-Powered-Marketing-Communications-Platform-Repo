@@ -121,7 +121,7 @@ https://localhost       -> dashboard (Vite :5173);  /api/* and /actuator/health 
 https://news.localhost  -> CIS News (Vite :5174);   /api/public/* only            -> Spring Boot :8080
 ```
 
-Each site sends its API calls to its own address, so the browser sees one origin per app and the backend's CORS list does not need to change. The public news host can only reach the read-only news API; a request to sign-in or the request endpoints on that host never reaches the backend.
+Each site sends its API calls to its own address, so the browser sees one origin per app and the backend's CORS list does not need to change. Spring Boot only sees plain HTTP from Caddy, though, so it would reject the browser's `Origin: https://localhost` header with `403 Invalid CORS request`; the `Caddyfile` removes that header on requests to the backend (`header_up -Origin`). This is safe here because sign-in uses a bearer token in a header, not cookies; keep every backend route on the `(backend)` snippet, and see `HOW-IT-WORKS.md` section 11 for the trade-off and the cleaner long-term fix. The public news host can only reach the read-only news API; a request to sign-in or the request endpoints on that host never reaches the backend.
 
 **One-time setup**
 
@@ -185,6 +185,7 @@ Caddy needs ports 80, 443 and 2019 on this Mac. If another program holds one, Ca
 | `ERR_CONNECTION_REFUSED` on `https://localhost` | Caddy is not running. `caddy run --config Caddyfile` |
 | `502 Bad Gateway` | Caddy is up, but the dashboard (5173) or backend (8080) is not. Start it. Vite listens on IPv6 here, which is why the `Caddyfile` uses `localhost:5173`, not `127.0.0.1:5173` |
 | Certificate warning, `ERR_CERT_AUTHORITY_INVALID` | `caddy trust` is not done. Run it in a **normal Terminal window**: through Claude Code's `!` prompt it fails with "failed to execute sudo", because there is no terminal for the password |
+| Sign-in fails with "Request failed with status code 403" on `https://localhost` | the backend rejected the browser's `Origin` header (`403 Invalid CORS request`; the UI shows only the generic text). Test it like a browser: `curl -sk -o /dev/null -w "%{http_code}\n" -X POST https://localhost/api/auth/login -H "Origin: https://localhost" -H "Content-Type: application/json" -d '{}'` should print **401**; 403 means the running Caddy lacks the fix, so run `caddy reload --config Caddyfile` from the repo root after pulling. Then hard-refresh the tab. Also happens if the page still calls `http://localhost:8080` (old tab, or frontend started without `--mode https`) |
 | Page loads but sign-in or data fails, "mixed content" in the browser console | the frontend was started without `--mode https`, so it calls `http://localhost:8080`. Restart it with `npm run dev -- --mode https` |
 | Signed in on `http://localhost:5173` but logged out on `https://localhost` | normal: sessions are stored per address, so sign in again |
 
