@@ -1,0 +1,53 @@
+# HTTPS for the CIS Content Studio demo, local only.
+# Caddy listens on https://localhost and https://news.localhost, with certificates from its own
+# local certificate authority ("tls internal"), and forwards to the normal dev servers:
+#
+#   https://localhost        -> dashboard (Vite 5173); /api/* and /actuator/health -> Spring Boot 8080
+#   https://news.localhost   -> CIS News (Vite 5174);  /api/public/* -> Spring Boot 8080
+#
+# Each site sends its API calls to its own address, so the browser sees one origin per app
+# and no CORS change is needed in the backend.
+#
+# Run:  caddy run --config Caddyfile        (from the repo root)
+# Trust the local CA once (asks for your Mac password):  caddy trust
+# Check the file:  caddy validate --config Caddyfile
+#
+# No Strict-Transport-Security header on purpose: HSTS ignores ports, so it would force
+# http://localhost:5173 and http://localhost:8080 to https and break the plain-HTTP demo.
+
+(hardening) {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+}
+
+https://localhost {
+	tls internal
+	import hardening
+
+	handle /api/* {
+		reverse_proxy localhost:8080
+	}
+	handle /actuator/health* {
+		reverse_proxy localhost:8080
+	}
+	handle {
+		reverse_proxy localhost:5173
+	}
+}
+
+https://news.localhost {
+	tls internal
+	import hardening
+
+	# The public site only needs the read-only news API. Sign-in and request APIs are not reachable from here.
+	handle /api/public/* {
+		reverse_proxy localhost:8080
+	}
+	handle {
+		reverse_proxy localhost:5174
+	}
+}
