@@ -2,7 +2,8 @@
 
 Written for the team (private repo, collaborators only). It describes the code on `main` at commit `b44ab5b`
 (Website channel, with the Approver step). **It contains no passwords, API keys or 2FA secrets. Keep it that way.**
-If PR #18 (auto-publish) is merged, sections 7 and 8 change; see section 13.
+If PR #18 (auto-publish) is merged, sections 8 and 9 change; see section 16.
+HTTPS (Caddy) is in section 11 and the security scans (Semgrep, Gitleaks, npm audit) are in section 12.
 
 File and line references point at the real code so you can open it next to this page.
 
@@ -38,6 +39,17 @@ File and line references point at the real code so you can open it next to this 
 | Passwords | Argon2id (Spring Security + Bouncy Castle) | `config/SecurityConfig.java` |
 | 2FA | TOTP, 6-digit codes (samstevens `totp` library) | `auth/AuthController.java` |
 | AI | Claude Messages API, model from `application.yml` | `ai/ClaudeClient.java` |
+| HTTPS (local) | Caddy 2 reverse proxy with its own local certificate authority | `Caddyfile` (repo root) |
+| Security checks | Semgrep (code), Gitleaks (secrets), `npm audit` (packages) | section 12 |
+
+**Optional HTTPS layer.** With Caddy running, the browser talks to Caddy over HTTPS and Caddy forwards to the same
+servers over plain HTTP on this Mac (section 11):
+
+```
+ Browser --HTTPS--> Caddy (:443) --HTTP--> Vite 5173 / 5174  and  Spring Boot 8080
+ https://localhost        |  https://localhost      -> dashboard,  /api/* -> API
+ https://news.localhost   |  https://news.localhost -> news site,  /api/public/* -> API
+```
 
 Two ideas explain most of the design:
 
@@ -60,6 +72,8 @@ Two ideas explain most of the design:
    - reads `ANTHROPIC_API_KEY`. If it is empty, the server starts but every Claude call fails with a clear message.
 3. Each frontend starts with `npm run dev`. `VITE_USE_MOCK=false` makes it call the real API. With `true` it uses fake
    data from `src/api/mock.js` and never touches the backend.
+4. **Optional, for HTTPS:** start the frontends with `npm run dev -- --mode https` (they then call the HTTPS addresses),
+   and start Caddy with `caddy run --config Caddyfile`. Check it is running with section 11.
 
 ---
 
@@ -276,7 +290,131 @@ Original PDFs are on disk in `backend_demo/backend/uploads/request-<id>/`, not i
 
 ---
 
-## 11. What is real security and what is a demo stand-in
+## 11. HTTPS with Caddy
+
+[Caddy](https://caddyserver.com) is a **reverse proxy**: a program that stands in front of other servers, accepts the
+browser's connection, and passes requests on. Ours does three jobs: it speaks **HTTPS** to the browser, it routes by
+address, and it adds a few safety headers. The apps behind it are unchanged. Its whole configuration is the `Caddyfile`
+at the repo root.
+
+### What happens to one request
+
+```
+1. Browser opens https://localhost
+2. TLS handshake: Caddy answers with a certificate for "localhost", signed by Caddy's own local certificate
+   authority ("tls internal"). If your Mac trusts that authority (caddy trust), the padlock is clean.
+3. Everything after that is encrypted: the URL path, headers, your password, the Bearer token, the JSON.
+4. Caddy decrypts it and looks at the host and path:
+     https://localhost       /api/*              -> Spring Boot  localhost:8080
+     https://localhost       /actuator/health*   -> Spring Boot  localhost:8080
+     https://localhost       anything else       -> dashboard    localhost:5173 (Vite)
+     https://news.localhost  /api/public/*       -> Spring Boot  localhost:8080
+     https://news.localhost  anything else       -> news site    localhost:5174 (Vite)
+5. Caddy forwards it as plain HTTP on this Mac, gets the answer, adds headers
+   (X-Content-Type-Options, X-Frame-Options, Referrer-Policy; removes the Server header),
+   and sends it back to the browser encrypted.
+```
+
+- **Why no CORS change was needed.** In `--mode https` the dashboard calls `https://localhost/api/...` (its own address)
+  and the news site calls `https://news.localhost/api/...`. The browser sees one origin per app, so the CORS list in the
+  backend is not involved. The files that set this are `frontend_demo/*/.env.https`.
+- **The public site is fenced in.** On `news.localhost` only `/api/public/*` reaches the backend. A request to
+  `/api/auth/login` or `/api/requests` there never gets to Spring Boot.
+- **What HTTPS protects.** Passwords, the 2FA code, session tokens and article text are encrypted in transit.
+  Without it, anyone on the same network path could read them. (On one laptop the risk is small; this is the habit and
+  the evidence the design needs for a real deployment.)
+- **What it does not do.** The hop from Caddy to the apps is plain HTTP, but it never leaves this Mac. The old plain
+  ports (5173, 5174, 8080) stay open too. The certificate is a development certificate, not a public one.
+- **Why there is no HSTS header.** Browsers apply HSTS per host and ignore the port, so it would force
+  `http://localhost:5173` and `http://localhost:8080` to HTTPS and break the plain-HTTP demo.
+
+### Trusting the local certificate authority (once)
+
+Caddy creates its authority the first time it runs (`~/Library/Application Support/Caddy/pki/authorities/local/root.crt`).
+Your Mac only trusts it after `caddy trust`, which needs your Mac password. **Run it in a normal Terminal window**:
+it fails with "failed to execute sudo" when run through Claude Code's `!` prompt, because there is no terminal to type
+the password into. Firefox has its own store (`brew install nss`, then `caddy trust` again). Until it is trusted,
+everything works but the browser shows a certificate warning.
+
+### How to know whether Caddy is running
+
+| Check | Command | Caddy is up when... | If it is down |
+|---|---|---|---|
+| Process | `pgrep -l caddy` | prints a line such as `63546 caddy` | prints nothing |
+| Ports | `lsof -iTCP:443 -sTCP:LISTEN -n -P` | shows `caddy` listening on `*:443` | no output (also `:80` and `127.0.0.1:2019`) |
+| End to end | `curl -sk https://localhost/actuator/health` | `{"status":"UP",...}` | no output / `000` (Caddy down), or an error page `502` (Caddy up, **backend** down) |
+| Admin API | `curl -s localhost:2019/config/` | prints the active config as JSON | connection refused |
+| Browser | open `https://localhost` | the dashboard, with a padlock once trusted | "can't connect" (Caddy down) or `502 Bad Gateway` (an app behind it is down) |
+
+`caddy validate --config Caddyfile` only checks that the file is correct. It does **not** tell you whether Caddy is running.
+`-k` in the `curl` lines skips certificate trust, so the check works before `caddy trust`.
+
+### Start, stop, reload
+
+| Do this | Command (from the repo root) |
+|---|---|
+| Run in the foreground, with logs; Ctrl+C stops it | `caddy run --config Caddyfile` |
+| Run in the background | `caddy start --config Caddyfile` |
+| Stop a background Caddy | `caddy stop` |
+| Apply edits to the `Caddyfile` without stopping | `caddy reload --config Caddyfile` |
+| Check the file | `caddy validate --config Caddyfile` |
+
+Caddy needs ports **80, 443 and 2019** on this Mac. If another program holds one, Caddy fails to start and says which.
+Vite listens on IPv6 (`[::1]`) here, which is why the `Caddyfile` says `localhost:5173` and not `127.0.0.1:5173`.
+Vite always prints its own `http://localhost:5173/` line; in `--mode https` it adds an `HTTPS: https://localhost` line.
+Open the HTTPS one.
+
+---
+
+## 12. Security checks we run (Semgrep, Gitleaks, npm audit)
+
+Three free tools, each looking at something different. None of them runs the app.
+
+| Tool | Looks at | Command (repo root unless noted) | Result on 2026-11-04 |
+|---|---|---|---|
+| **Semgrep** (static analysis) | our own Java and React code, for risky patterns: SQL built from strings, hard-coded secrets, unsafe HTML, weak crypto | `semgrep scan --metrics=off --config p/java --config p/javascript --config p/react --config p/owasp-top-ten --config p/secrets --exclude node_modules --exclude target --exclude dist --exclude dist-preview --exclude uploads --exclude .vite backend_demo frontend_demo` | **0 findings**: 196 rules on 77 files (23 Java, 28 JSX) |
+| **Gitleaks** (secret scan) | every commit on every branch, and the files on disk, for API keys, tokens and passwords | `gitleaks git --log-opts="--all" --redact --no-banner` and `gitleaks dir . --redact --no-banner --max-target-megabytes 5` | **0 leaks** in 28 commits and in the working folder |
+| **npm audit** (dependency check) | the third-party JavaScript packages, against a database of known vulnerabilities | `cd frontend_demo/dashboard && npm audit` (and the same in `news-site`) | dashboard **6** (5 high, 1 moderate), news site **5** (4 high, 1 moderate), none critical |
+
+### How to read each result
+
+- **Semgrep** prints each finding with a rule name, a file and line, and a severity. Zero findings means none of the
+  rules matched. It does **not** mean "secure". Open the file at the line, decide if it is real or a false alarm, fix it,
+  and run again. To suppress a false alarm, put `// nosemgrep: <rule-id>` on the line, with a comment saying why.
+- **Gitleaks** prints a `RuleID`, file, commit and a redacted secret (`--redact` keeps the real value off your screen
+  and out of logs). If it ever finds a real key, **rotate the key first** (create a new one, revoke the old one), then
+  deal with the git history. Deleting the file is not enough: the secret is still in the old commit.
+- **npm audit** lists each vulnerable package, its severity, the version that fixes it, and whether the fix is a
+  breaking (major version) jump. Check whether the package ships to the browser (`dependencies`) or only runs while
+  developing (`devDependencies`). Do not run `npm audit fix --force` blindly; update one package at a time and re-run the demo.
+
+### What the 2026-11-04 `npm audit` found
+
+| Package | Used in | Kind | Severity | Fix |
+|---|---|---|---|---|
+| `axios` | dashboard | runtime (ships to the browser) | high | `axios@1.21.0` (same major version) |
+| `react-router-dom` | both | runtime | high | `6.30.6` (same major version) |
+| `vite` / `esbuild` | both | dev server only | high / moderate | `vite@5.4.21` |
+
+The `vite`/`esbuild` advisories mean any website can send requests to a **running dev server** and read the answer, so
+avoid browsing untrusted sites while `npm run dev` is up. The built site does not contain Vite. Exploitability was not tested.
+
+### How we know the scanners work
+
+An empty result can also mean a broken scan, so each tool was tested against a planted problem: Semgrep flags a Java line
+that builds SQL by string concatenation, and Gitleaks detects a correctly shaped fake Anthropic key in a scratch repo
+(an earlier badly shaped fake was **not** detected, which is a reminder that these tools match known key formats).
+
+### What none of these catch
+
+No login lockout, sessions held in memory, the regex-based student-data filter, no real virus scan on uploads, the
+logic risks in the PR #18 review, and vulnerabilities in the **Java** dependencies (Spring, PDFBox, Bouncy Castle). For
+those: manual review and tests (section 13 lists what is still a stand-in), OWASP Dependency-Check (`mvn org.owasp:dependency-check-maven:check`), or
+Semgrep's supply-chain scan after `semgrep login`. Run all three tools before a demo or a release.
+
+---
+
+## 13. What is real security and what is a demo stand-in
 
 Real in this code:
 - API key only on the server; browser never sees it.
@@ -287,6 +425,8 @@ Real in this code:
   it (prompt-injection defence; `demo_files/injection-test.pdf` tests this). This lowers the risk, it does not remove it.
 - Claude's output is parsed as JSON and validated, then **checked by non-AI code** before anyone can approve it.
 - Rate limits protect the API bill. Every action is audit-logged. CORS only allows the two dashboard origins.
+- With Caddy running, browser traffic is encrypted with TLS (section 11), and the public news host can only reach the read-only news API.
+- Code, history and dependencies are scanned with Semgrep, Gitleaks and `npm audit` (section 12).
 
 Stand-ins and limits (be honest about these in the demo):
 - `scan_result = 'checked'` is a **label, not a virus scan**. No malware scanner runs.
@@ -296,10 +436,12 @@ Stand-ins and limits (be honest about these in the demo):
 - CSRF protection is off. That is acceptable here because auth uses a bearer header, not cookies.
 - No email, no social posting, no real header-image rendering; the template preview is drawn in the browser.
 - Only PDFs are read; DOCX/PPTX/TXT/images upload but are not read.
+- HTTPS uses a **development certificate** from Caddy's local authority, only on this Mac. The plain ports 5173, 5174 and 8080 stay open, and Caddy-to-app traffic is plain HTTP on localhost.
+- `npm audit` currently reports high-severity findings (section 12) that are not fixed yet.
 
 ---
 
-## 12. Watching it happen yourself
+## 14. Watching it happen yourself
 
 - **Backend console:** every step prints a tagged line, for example `[Apache PDFBox] Read the PDF (12 ms): ...`,
   `[Claude API] Find key facts (2310 ms): ...`. The dashboard's "System Trace" panel shows the same list with real timings.
@@ -311,10 +453,12 @@ Stand-ins and limits (be honest about these in the demo):
   - `SELECT version, created_by, headline FROM draft WHERE request_id = 4;`
   - `SELECT status, text, source FROM sentence_check WHERE draft_id = (SELECT max(id) FROM draft);`
 - **Public API directly:** open `http://localhost:8080/api/public/news` in a browser.
+- **Is Caddy running, and what is it forwarding?** Use the table in section 11 (`pgrep -l caddy`,
+  `curl -sk https://localhost/actuator/health`). In the browser's Network tab, the requests go to `https://localhost/api/...`.
 
 ---
 
-## 13. Errors you may see, and why
+## 15. Errors you may see, and why
 
 | Message | Cause |
 |---|---|
@@ -327,10 +471,14 @@ Stand-ins and limits (be honest about these in the demo):
 | "Fix the red sentence or blocking issue before submitting." | a check is a block (409) |
 | "The post changed after approval..." | edited after approval, fingerprints differ (409) |
 | "Sign in first." / "Your role is not allowed..." | 401 / 403 |
+| `ERR_CONNECTION_REFUSED` on `https://localhost` | Caddy is not running (section 11) |
+| `502 Bad Gateway` on `https://localhost` | Caddy is running but the dashboard (5173) or backend (8080) behind it is not |
+| Certificate warning / `ERR_CERT_AUTHORITY_INVALID` | `caddy trust` has not been done on this Mac (run it in a normal Terminal) |
+| Network errors, or "blocked: mixed content", on an HTTPS page | the frontend was started without `--mode https`, so it calls `http://localhost:8080` |
 
 ---
 
-## 14. Differences if PR #18 ("auto-publish") is merged
+## 16. Differences if PR #18 ("auto-publish") is merged
 
 PR #18 removes the Approver step for the Website channel: Submit would publish directly. The `In review` and
 `Approved` screens, the review queue, and the fingerprint approval step would go away. Code review of that PR found
@@ -339,7 +487,7 @@ stranded in-review requests). Update sections 8 and 9 here when it lands.
 
 ---
 
-## 15. Demo day checklist
+## 17. Demo day checklist
 
 - PostgreSQL running (`pg_isready`), backend on 8080, dashboard 5173, news site 5174.
 - Use `demo_files/sample-research-paper.pdf` with content type **Research paper**. The Messi biography does not fit that type.
@@ -348,8 +496,12 @@ stranded in-review requests). Update sections 8 and 9 here when it lands.
 - Authenticator app holds a TOTP entry for each demo account; the phone and Mac clocks are correct.
 - A run uses 2 Claude calls, so the 5-per-minute limit is fine unless you click repeatedly.
 - Back up first: `pg_dump -U cis_studio -h localhost cis_studio > backup.sql` (keep the file out of git).
+- **If presenting over HTTPS:** `caddy trust` done once in a normal Terminal; both frontends started with `npm run dev -- --mode https`;
+  `caddy run --config Caddyfile` running; `curl -sk https://localhost/actuator/health` says UP; open `https://localhost`, not `http://localhost:5173`.
+  Sign in again there, because sessions are per address.
+- Before presenting, re-run the section 12 scans if the code or packages changed, and do not browse untrusted sites while `npm run dev` is up.
 
-## 16. Glossary
+## 18. Glossary
 
 - **Argon2id:** a password-hashing function designed to be slow and memory-heavy to resist guessing.
 - **TOTP:** time-based one-time password; the 6-digit codes in an authenticator app.
@@ -360,3 +512,9 @@ stranded in-review requests). Update sections 8 and 9 here when it lands.
 - **Prompt injection:** hiding instructions inside a document hoping the AI obeys them.
 - **SHA-256 fingerprint:** a fixed-length summary of text; any change gives a different value.
 - **JSON:** the text format Claude is asked to answer in, so our code can read it reliably.
+- **Reverse proxy:** a server that accepts requests on behalf of other servers and forwards them (Caddy, here).
+- **TLS / HTTPS:** the encryption layer that makes a web connection private; the padlock in the browser.
+- **Certificate authority (CA):** the party that vouches for a certificate. Caddy runs a private one for this Mac, so the browser only trusts it after `caddy trust`.
+- **Mixed content:** an HTTPS page calling an HTTP address; browsers block it.
+- **SAST (static analysis):** reading source code for risky patterns without running it (Semgrep).
+- **CVE / advisory:** a public record of a known vulnerability in a package; `npm audit` matches your packages against them.
