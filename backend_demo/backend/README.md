@@ -85,5 +85,6 @@ In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Passwor
 ## Notes for Phurba
 
 - This code was written without compiling (the build machine could not download Maven packages). The fact-check engine and redaction filter were compiled and tested, and the SQL was run on PostgreSQL 16. Run `mvn spring-boot:run` early tonight and fix any small compile errors first.
-- The Claude model is set in `application.yml` (`claude.model`, default `claude-sonnet-5-5`). The call is a plain HTTPS request in `ai/ClaudeClient.java`; it can be swapped for the official Anthropic Java SDK later.
+- The Claude model is set in `application.yml` (`claude.model`, default `claude-haiku-4-5`, the cheapest current model; override with `CLAUDE_MODEL`). The call is a plain HTTPS request in `ai/ClaudeClient.java`; it can be swapped for the official Anthropic Java SDK later.
+- Claude calls are rate limited (`claude.rate-limit` in `application.yml`): 5 per user per minute and 200 per day for the whole server, changeable with `CLAUDE_PER_USER_PER_MINUTE` / `CLAUDE_PER_DAY`. Over the limit the API answers 429 with a message the dashboard shows. If the Claude API itself answers 429 (rate limited) or 529 (overloaded), `ClaudeClient` retries twice, waiting as long as its `retry-after` header says (at most 10 s).
 - Sessions live in memory, so restarting the server signs everyone out.

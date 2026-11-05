@@ -17,8 +17,12 @@ management.endpoint.health.show-details: always
 
 claude:
   api-key: ${ANTHROPIC_API_KEY:}
-  model: ${CLAUDE_MODEL:claude-sonnet-5-5}
+  model: ${CLAUDE_MODEL:claude-haiku-4-5}
   max-tokens: 1500
+  # Protects the API budget. Each upload and each "Create my posts" is one Claude call.
+  rate-limit:
+    per-user-per-minute: ${CLAUDE_PER_USER_PER_MINUTE:5}
+    per-day: ${CLAUDE_PER_DAY:200}
 
 studio:
   upload-dir: ${UPLOAD_DIR:uploads}
