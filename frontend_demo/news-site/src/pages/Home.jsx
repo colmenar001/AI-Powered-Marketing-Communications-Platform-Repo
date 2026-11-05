@@ -57,7 +57,7 @@ export default function Home() {
           <div>
             <h2 className="title-2">Share your CIS <em>Story</em></h2>
             <p>CIS faculty and staff submit research, events, courses and student achievements through CIS Content Studio. Every story is fact-checked and approved before it appears here.</p>
-            <a className="btn" href="http://localhost:5173">Open CIS Content Studio</a>
+            <a className="btn" href={import.meta.env.VITE_STUDIO_URL || 'http://localhost:5173'}>Open CIS Content Studio</a>
           </div>
         </div>
       </section>

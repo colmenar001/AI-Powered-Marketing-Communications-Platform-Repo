@@ -149,7 +149,7 @@ Open **https://localhost** (dashboard) and **https://news.localhost** (news site
 - `--mode https` loads `.env.https` in each frontend (`VITE_API_URL=https://localhost` and `https://news.localhost`). Without it an HTTPS page would try to call `http://localhost:8080` and the browser would block it as mixed content.
 - Validate the config any time: `caddy validate --config Caddyfile`. Reload after edits: `caddy reload --config Caddyfile`. Stop: Ctrl+C, or `caddy stop`.
 - Tokens are stored per address, so sign in again on `https://localhost` (a session from `http://localhost:5173` does not carry over).
-- The "Open CIS Content Studio" button on the news home page still links to `http://localhost:5173` (hard-coded in `news-site/src/pages/Home.jsx`). On the HTTPS setup, type `https://localhost` instead.
+- The "Open CIS Content Studio" button on the news home page follows `VITE_STUDIO_URL`. It defaults to `http://localhost:5173`, and `news-site/.env.https` sets it to `https://localhost`, so in `--mode https` the button stays on HTTPS.
 - The plain ports (5173, 5174, 8080) are still open on this Mac. To make the backend reachable only through Caddy, start it with `SERVER_ADDRESS=127.0.0.1`.
 - No `Strict-Transport-Security` header is sent on purpose: browsers apply HSTS per host and ignore the port, so it would force `http://localhost:5173` and `:8080` to HTTPS and break the plain-HTTP demo.
 - Caddy's local certificate is for development only. A real deployment would use a real domain, where Caddy gets a public certificate automatically.
@@ -272,13 +272,15 @@ The direct packages behind them:
 | --- | --- | --- | --- | --- | --- |
 | `axios` (1.0.0 to 1.19.0) | dashboard | runtime (shipped to the browser) | high | SSRF and credential leakage via crafted URLs, `NO_PROXY` bypass, DoS on oversized data, prototype-pollution gadgets, header injection | `axios@1.21.0` (same major version) |
 | `react-router-dom` (up to 6.30.2) | both | runtime | high | advisories in `react-router` / `@remix-run/router` | `react-router-dom@6.30.6` (same major version) |
-| `vite` / `esbuild` (vite up to 6.4.3) | both | dev server only, not in the built site | high / moderate | any website can send requests to the **dev server** and read the response; `server.fs.deny` bypasses | `vite@5.4.21` |
+| `vite` / `esbuild` (installed: vite 5.4.8; the advisories cover several vite ranges, up to 6.4.3) | both | dev server only, not in the built site | high / moderate | any website can send requests to the **dev server** and read the response; `server.fs.deny` bypasses | `vite@5.4.21` |
 
 What this means for the demo (not verified by exploiting anything):
 - The Vite/esbuild issues only matter **while `npm run dev` is running**. Do not browse untrusted sites while a dev server is up, or run the built site from a static host for the presentation.
 - The axios advisories mostly involve attacker-controlled URLs or response data; the dashboard only calls one fixed API address. The risk is low here, but the fix is cheap.
 - `npm audit fix --force` is **not** recommended: it makes breaking jumps. Update the three packages above one at a time, then re-run the demo path end to end.
 
-Suggested follow-up (after the demo, or on a branch tested first): `npm install axios@^1.21.0 react-router-dom@^6.30.6 vite@^5.4.21` in each app that uses them, run `npm audit` again, and click through the demo path.
+The apps pin **exact** versions in `package.json` (`axios 1.7.7`, `react-router-dom 6.26.2`, `vite 5.4.8`), so these fixes are upgrades to newer patch/minor releases, not downgrades, and npm calls them "outside the stated range" only because of the exact pin.
+
+Suggested follow-up (after the demo, or on a branch tested first), one package at a time: `npm install --save-exact vite@5.4.21` in both apps, `npm install --save-exact react-router-dom@6.30.6` in both, `npm install --save-exact axios@1.21.0` in the dashboard. Run `npm audit` again and click through the demo path after each.
 
 Not covered by any of these tools: the Java dependencies (Spring, PDFBox, Bouncy Castle). Add OWASP Dependency-Check for those (`mvn org.owasp:dependency-check-maven:check`) or `semgrep login` for Semgrep's supply-chain scan.

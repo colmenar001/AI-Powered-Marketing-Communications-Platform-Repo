@@ -1,7 +1,7 @@
 # How the CIS Content Studio demo works, click by click
 
-Written for the team (private repo, collaborators only). It describes the code on `main` at commit `b44ab5b`
-(Website channel, with the Approver step). **It contains no passwords, API keys or 2FA secrets. Keep it that way.**
+Written for the team (private repo, collaborators only). It describes the Website channel with the Approver step,
+as on `main` after PR #19 and the friendlier-error change (`b44ab5b`), plus the Caddy HTTPS setup and security checks added in PR #21. **It contains no passwords, API keys or 2FA secrets. Keep it that way.**
 If PR #18 (auto-publish) is merged, sections 8 and 9 change; see section 16.
 HTTPS (Caddy) is in section 11 and the security scans (Semgrep, Gitleaks, npm audit) are in section 12.
 
@@ -325,6 +325,8 @@ at the repo root.
   the evidence the design needs for a real deployment.)
 - **What it does not do.** The hop from Caddy to the apps is plain HTTP, but it never leaves this Mac. The old plain
   ports (5173, 5174, 8080) stay open too. The certificate is a development certificate, not a public one.
+- **The "Open CIS Content Studio" button** on the news home page follows `VITE_STUDIO_URL` (default `http://localhost:5173`;
+  `news-site/.env.https` sets `https://localhost`), so in `--mode https` it stays on HTTPS.
 - **Why there is no HSTS header.** Browsers apply HSTS per host and ignore the port, so it would force
   `http://localhost:5173` and `http://localhost:8080` to HTTPS and break the plain-HTTP demo.
 
@@ -394,7 +396,7 @@ Three free tools, each looking at something different. None of them runs the app
 |---|---|---|---|---|
 | `axios` | dashboard | runtime (ships to the browser) | high | `axios@1.21.0` (same major version) |
 | `react-router-dom` | both | runtime | high | `6.30.6` (same major version) |
-| `vite` / `esbuild` | both | dev server only | high / moderate | `vite@5.4.21` |
+| `vite` / `esbuild` | both | dev server only | high / moderate | `vite@5.4.21` (installed: 5.4.8, pinned exactly in `package.json`, so this is an upgrade) |
 
 The `vite`/`esbuild` advisories mean any website can send requests to a **running dev server** and read the answer, so
 avoid browsing untrusted sites while `npm run dev` is up. The built site does not contain Vite. Exploitability was not tested.
