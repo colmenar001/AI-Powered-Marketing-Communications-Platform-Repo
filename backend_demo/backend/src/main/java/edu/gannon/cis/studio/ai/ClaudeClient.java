@@ -107,7 +107,13 @@ public class ClaudeClient {
     /** Claude is told to answer with JSON only; this also tolerates ```json fences around it. */
     private JsonNode parseJson(String text) {
         int a = text.indexOf('{'), b = text.lastIndexOf('}');
-        if (a < 0 || b <= a) throw new ApiException(502, "Claude did not return JSON. Try again.");
+        if (a < 0 || b <= a) {
+            // Usually Claude answered in plain words because the document does not fit the request
+            // (for example a biography uploaded as a "Research paper"). Keep the start of its reply in the log.
+            log.warn("[Claude API] reply had no JSON object. Start of reply: {}", text.length() > 300 ? text.substring(0, 300) + "..." : text);
+            throw new ApiException(422, "Claude could not turn this document into a post. It may not match the content type you picked "
+                + "(for example, a biography chosen as a Research paper). Check the file and the type, then try again.");
+        }
         try {
             return mapper.readTree(text.substring(a, b + 1));
         } catch (Exception e) {
