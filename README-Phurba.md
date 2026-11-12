@@ -2,7 +2,9 @@
 
 **Author:** Phurba (Backend Lead)
 **For:** Team Members — Victoria, Jaeven, Pal
-**Last Updated:** November 2026
+**Last Updated:** November 12, 2026
+
+> Related docs: `HOW-IT-WORKS.md` (click-by-click, HTTPS, security scans) and `FEASIBILITY_DEMO.md` (quick start). Never put passwords, API keys or 2FA secrets in any of these files.
 
 ---
 
@@ -19,6 +21,8 @@
 9. [How to Run the System](#9-how-to-run-the-system)
 10. [API Endpoints Reference](#10-api-endpoints-reference)
 11. [File Structure Reference](#11-file-structure-reference)
+
+Also in section 9: HTTPS with Caddy, the Claude rate limit, how to watch the AI traffic (9b), and the security checks (9c).
 
 ---
 
@@ -685,7 +689,9 @@ export ANTHROPIC_API_KEY=sk-ant-...    # get from console.anthropic.com
 mvn spring-boot:run
 ```
 
-Wait for: `Started ContentStudioApplication`
+Wait for: `Started StudioApplication`
+
+On first start the console also prints the 2FA setup keys for the two demo accounts (see "Login Credentials" below).
 
 **Terminal 2 — Dashboard:**
 
@@ -722,6 +728,48 @@ npm run dev
 | `http://localhost:5174` | News Site (public) |
 | `http://localhost:8080/actuator/health` | Backend health check |
 | `http://localhost:8080/swagger-ui.html` | API documentation |
+| `https://localhost` / `https://news.localhost` | Same apps over HTTPS (only when Caddy is running, see below) |
+
+### Optional: HTTPS with Caddy
+
+Caddy is a reverse proxy that puts HTTPS in front of the three servers. Start the frontends with `npm run dev -- --mode https`, then from the repo root run `caddy run --config Caddyfile`. Run `caddy trust` once in a normal Terminal to remove the browser certificate warning. Full details (routing, how to check it is running, the `Origin` header trade-off) are in `HOW-IT-WORKS.md` section 11 and `FEASIBILITY_DEMO.md`.
+
+### Claude rate limit
+
+To protect the API budget, each user can trigger at most 5 Claude calls per minute and the whole server 200 per day (`ClaudeRateLimiter.java`, settings under `claude.rate-limit` in `application.yml`). Upload and "Create my posts" each count as one call. If you hit the limit, wait a minute.
+
+---
+
+## 9b. Seeing the AI Traffic (for demos and debugging)
+
+Only the backend talks to the Claude API; the browser never does. To watch that traffic live, run the backend in a visible terminal. `ClaudeClient.java` logs every call:
+
+```text
+INFO  [Claude API] -> POST /v1/messages model=claude-haiku-4-5 chars_sent=14820
+DEBUG [Claude API] -> system: ...            (the instructions we send)
+DEBUG [Claude API] -> user: <document>...    (the REDACTED PDF text)
+INFO  [Claude API] <- 200 in 2800 ms, input_tokens=... output_tokens=...
+DEBUG [Claude API] <- reply: {"title": ...}  (Claude's JSON answer)
+```
+
+- The API key is **never** logged. The `DEBUG` lines contain document text, so do not paste or commit this output.
+- To hide the full text and keep only the short `->` / `<-` lines, set `edu.gannon.cis.studio.ai: INFO` in `application.yml`.
+- **Browser side:** Chrome DevTools, Network tab. You will see `POST /api/requests` and `/generate` going to our server, and no request to `anthropic.com`.
+- **Stored history:** `psql cis_studio -c "SELECT * FROM audit_log ORDER BY id DESC LIMIT 20;"` shows who did what and when.
+
+**Demo order:** draw the flow (Browser -> Spring Boot -> Claude), upload the sample PDF, point at the log lines, show the facts that came back, then show the colour-coded fact check and the `audit_log` rows. Use `demo_files/injection-test.pdf` to show the prompt-injection defence.
+
+---
+
+## 9c. Security Checks We Run
+
+| Tool | Checks | Result (2026-11-04) |
+|------|--------|---------------------|
+| Semgrep | Our Java/React code for risky patterns | 0 findings |
+| Gitleaks | All commits and files for leaked keys | 0 leaks |
+| npm audit | Third-party JavaScript packages | Dashboard 6, news site 5 (none critical) |
+
+Commands and how to read the results are in `HOW-IT-WORKS.md` section 12. "0 findings" does not mean "secure", only that those rules did not match.
 
 ---
 
@@ -765,9 +813,10 @@ AI-Powered-Marketing-Communications-Platform-Repo/
 ├── backend_demo/backend/
 │   ├── pom.xml                              # Maven dependencies
 │   ├── src/main/java/edu/gannon/cis/studio/
-│   │   ├── ContentStudioApplication.java    # Main entry point
+│   │   ├── StudioApplication.java           # Main entry point
 │   │   ├── ai/
-│   │   │   ├── ClaudeClient.java            # HTTPS calls to Claude API
+│   │   │   ├── ClaudeClient.java            # HTTPS calls to Claude API (+ traffic log)
+│   │   │   ├── ClaudeRateLimiter.java       # 5/min per user, 200/day per server
 │   │   │   └── Prompts.java                 # System prompts for AI calls
 │   │   ├── auth/
 │   │   │   ├── AuthController.java          # Login + 2FA endpoints
@@ -777,6 +826,7 @@ AI-Powered-Marketing-Communications-Platform-Repo/
 │   │   │   └── UserSeeder.java              # Creates demo accounts on startup
 │   │   ├── config/
 │   │   │   ├── SecurityConfig.java          # Spring Security rules + CORS
+│   │   │   ├── ErrorHandler.java            # Turns errors into friendly messages
 │   │   │   ├── ClaudeProperties.java        # Claude API config (key, model, tokens)
 │   │   │   └── StudioProperties.java        # App config (upload dir, CORS origins)
 │   │   ├── security/
@@ -811,13 +861,14 @@ AI-Powered-Marketing-Communications-Platform-Repo/
 │       ├── src/api.js                       # Fetches published posts
 │       └── src/styles.css                   # Gannon branding
 │
-├── demo/                                    # Sample PDFs for testing
+├── demo_files/                              # Sample PDFs for testing
 │   ├── sample-research-paper.pdf
 │   └── injection-test.pdf                   # Tests prompt injection defense
 │
-├── Doc_files/                               # Design documents
-│   └── CIS457_Final_System_Design.pdf
+├── Doc_files/                               # Design documents, analyses, meeting minutes
 │
+├── Caddyfile                                # Optional HTTPS reverse proxy config
+├── HOW-IT-WORKS.md                          # Click-by-click walkthrough, HTTPS, security scans
 ├── FEASIBILITY_DEMO.md                      # Quick-start guide
 ├── README-Phurba.md                         # This file
 └── .gitignore

@@ -54,6 +54,11 @@ public class ClaudeClient {
             "max_tokens", props.maxTokens(),
             "system", system,
             "messages", List.of(Map.of("role", "user", "content", user)));
+        // Traffic log for demos: what we send to Claude. The API key is never logged.
+        log.info("[Claude API] -> POST /v1/messages model={} chars_sent={}", props.model(), system.length() + user.length());
+        log.debug("[Claude API] -> system: {}", system);
+        log.debug("[Claude API] -> user: {}", user);
+        long startedAt = System.currentTimeMillis();
         JsonNode res;
         for (int attempt = 0; ; attempt++) {
             try {
@@ -81,7 +86,11 @@ public class ClaudeClient {
         }
         StringBuilder text = new StringBuilder();
         for (JsonNode block : res.path("content")) if ("text".equals(block.path("type").asText())) text.append(block.path("text").asText());
-        return new Reply(parseJson(text.toString()), res.path("usage").path("output_tokens").asInt());
+        int outTokens = res.path("usage").path("output_tokens").asInt();
+        log.info("[Claude API] <- 200 in {} ms, input_tokens={} output_tokens={}",
+            System.currentTimeMillis() - startedAt, res.path("usage").path("input_tokens").asInt(), outTokens);
+        log.debug("[Claude API] <- reply: {}", text);
+        return new Reply(parseJson(text.toString()), outTokens);
     }
 
     /** Waits as long as the API's retry-after header says (capped), or 1 s, 2 s, ... when there is none. */

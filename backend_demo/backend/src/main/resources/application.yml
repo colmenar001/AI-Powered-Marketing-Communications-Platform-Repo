@@ -38,4 +38,11 @@ studio:
       role: APPROVER
       password: ${APPROVER_PASSWORD:ChangeMe-Approver1}
 
-logging.pattern.console: "%d{HH:mm:ss} %-5level %msg%n"
+logging:
+  pattern.console: "%d{HH:mm:ss} %-5level [%logger{20}] %msg%n"
+  level:
+    # DEBUG here prints the full text sent to and received from Claude (see ClaudeClient). Set to INFO to hide it.
+    edu.gannon.cis.studio.ai: DEBUG
+    # Logs only the method and URL of each outgoing call, not the bodies
+    org.springframework.web.client.RestClient: DEBUG
+    org.springframework.http.client: DEBUG

@@ -344,8 +344,7 @@ at the repo root.
 
 Caddy creates its authority the first time it runs (`~/Library/Application Support/Caddy/pki/authorities/local/root.crt`).
 Your Mac only trusts it after `caddy trust`, which needs your Mac password. **Run it in a normal Terminal window**:
-it fails with "failed to execute sudo" when run through Claude Code's `!` prompt, because there is no terminal to type
-the password into. Firefox has its own store (`brew install nss`, then `caddy trust` again). Until it is trusted,
+it needs sudo access, so make sure to run it directly in a terminal where you can enter your password. Firefox has its own store (`brew install nss`, then `caddy trust` again). Until it is trusted,
 everything works but the browser shows a certificate warning.
 
 ### How to know whether Caddy is running
