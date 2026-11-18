@@ -22,6 +22,7 @@
 10. [API Endpoints Reference](#10-api-endpoints-reference)
 11. [File Structure Reference](#11-file-structure-reference)
 12. [Presentation: What Is Built Today vs. Planned](#12-presentation-what-is-built-today-vs-planned)
+13. [How to Test and Prove Every Feature](#13-how-to-test-and-prove-every-feature)
 
 Also in section 9: HTTPS with Caddy, the Claude rate limit, running the automated tests, how to watch the AI traffic (9b), and the security checks (9c).
 
@@ -951,7 +952,167 @@ Use this to be clear about scope in the presentation.
 - Auto-publish without an approver (PR #18) is on hold until its review findings are fixed
 - Lockout state and the production-grade deployment (real TLS certificates, a managed database)
 
-**Before demo day:** start the backend with `ANTHROPIC_API_KEY` set, run the sample PDF once, and check `pg_isready`. Full checklist: `HOW-IT-WORKS.md` section 17.
+**Before demo day:** start the backend with `ANTHROPIC_API_KEY` set, run the sample PDF once, and check `pg_isready`. Full checklist: `HOW-IT-WORKS.md` section 17. Commands to prove every item above: section 13.
+
+---
+
+## 13. How to Test and Prove Every Feature
+
+Each check below says **what it proves**, **the command or click**, and **what you should see**. Run them in this order the first time. Never paste real passwords, API keys, 2FA secrets or tokens into chat, slides or commits.
+
+### 13.0 Setup used by all checks
+
+```bash
+# every database command below uses this (password is in application.yml, not repeated here)
+psql -h localhost -U cis_studio cis_studio
+
+# Java 21 is required for the backend and the tests
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+```
+
+Check the three services first: `pg_isready` (Postgres), `curl -s localhost:8080/actuator/health` (backend, should say `"status":"UP"`), and open `http://localhost:5173` and `http://localhost:5174`.
+
+### 13.1 Automated tests (25 tests, no database or API key needed)
+
+```bash
+cd backend_demo/backend
+mvn test
+```
+
+**You should see:** `BUILD SUCCESS`. For a per-file summary: `cat target/surefire-reports/*.txt | grep "Tests run"`.
+
+| Test file | What it proves |
+|-----------|----------------|
+| `FactCheckerTest` (9) | A matching number is green; a wrong year is red and offers a fix; an invented number is red; an unknown person is yellow; missing alt text or student data blocks the article; the sentence splitter keeps "Dr." and links whole |
+| `RedactorTest` (4) | Student ID, GPA, grade, email, SSN, phone and date of birth are removed; normal text is untouched; emails and phones do not block an article but student IDs do |
+| `LoginThrottleTest` (3) | 5 failures lock an account; the lock ends after 15 minutes; old failures expire; success resets the count; other accounts are unaffected |
+| `DocumentReadingTest` (5) | DOCX and PPTX text is read (one string per slide, in order); a broken file gives a friendly error; long text is split into pages; a renamed fake file is rejected |
+| `ApprovalRulesTest` (4) | Faculty cannot approve or send back (403); an approver cannot approve their own request (403); only "In review" can be approved (409) |
+
+The same tests run automatically on every pull request (`.github/workflows/ci.yml`). See the green check on the PR.
+
+### 13.2 Show the AI logs (what is sent to and received from Claude)
+
+1. Start the backend in a **visible** terminal with the key set: `export ANTHROPIC_API_KEY=...` then `mvn spring-boot:run`.
+2. In the dashboard, sign in as faculty and upload `demo_files/sample-research-paper.pdf` (content type "Research paper"), then click "Create my posts".
+3. Watch the terminal. For each Claude call you will see:
+
+```text
+INFO  [Claude API] -> POST /v1/messages model=claude-haiku-4-5 chars_sent=...
+DEBUG [Claude API] -> user: <document>...REDACTED text...</document>
+INFO  [Claude API] <- 200 in 2800 ms, input_tokens=... output_tokens=...
+DEBUG [Claude API] <- reply: {"title": ...}
+```
+
+**What it proves:** only the server talks to Claude, the text sent is already redacted, and the answer is JSON that we then validate.
+**Browser proof:** Chrome DevTools, Network tab. Requests go to `localhost:8080`; there is no request to `anthropic.com`.
+**Keep a copy for the report:** `mvn spring-boot:run 2>&1 | tee ai-log.txt`. The file contains document text, so do not commit it or paste it publicly. The key itself is never logged.
+**Hide the full text:** set `edu.gannon.cis.studio.ai: INFO` in `application.yml` and restart.
+
+### 13.3 Show the database logs and records
+
+```sql
+-- Who did what, and when (sign-ins, uploads, approvals, failed and locked attempts)
+SELECT created_at, user_email, action, detail FROM audit_log ORDER BY id DESC LIMIT 20;
+
+-- Each Claude call that was counted (this is what the rate limiter reads)
+SELECT user_email, called_at FROM claude_call ORDER BY id DESC LIMIT 10;
+
+-- Active sign-ins: note token_hash is a hash, never the real token
+SELECT kind, left(token_hash, 12) AS hash_start, expires_at FROM auth_session;
+
+-- The uploaded file, what was removed, and the label
+SELECT file_name, scan_result, page_count, removed_count, left(scrubbed_text, 150) FROM document ORDER BY id DESC LIMIT 3;
+
+-- Facts Claude found, and which page they came from
+SELECT fact_key, fact_value, source, confirmed FROM key_fact WHERE request_id = <id>;
+
+-- Approvals and the SHA-256 fingerprint
+SELECT request_id, decision, comment, left(fingerprint, 16) FROM approval ORDER BY id DESC;
+
+-- Which database migrations have run (expect versions 1 and 2, success = t)
+SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;
+```
+
+Replace `<id>` with a request number from `SELECT id, title, status FROM content_request;`.
+**One-liner without opening psql:** `psql -h localhost -U cis_studio cis_studio -c "SELECT action, user_email FROM audit_log ORDER BY id DESC LIMIT 10;"`
+
+### 13.4 Prove each security feature
+
+| Feature | How to test | What you should see |
+|---------|-------------|---------------------|
+| **Login lockout** | Run the command below 6 times with a made-up email | Five `401`, then `429` "Too many failed sign-in attempts. Try again in 15 minute(s)". `audit_log` shows `SIGN_IN_FAILED` rows |
+| **Sessions survive a restart** | Sign in, stop the backend (Ctrl+C), start it again, refresh the same browser tab | You are still signed in (the token is kept in that tab) and `auth_session` still has the row. Before this change a restart signed everyone out |
+| **Logout** | Click **Sign out** in the dashboard (it now calls `POST /api/auth/logout`). Afterwards the `auth_session` row for that sign-in is gone | Reusing the old token gets `401` |
+| **Tokens are hashed** | Run the `auth_session` query in 13.3 | 64-character hex hashes, not readable tokens |
+| **Role check** | Sign in as faculty and try to approve (or call the approve endpoint) | `403` "Your role is not allowed to do this" |
+| **No self-approval** | Covered by `ApprovalRulesTest` | Test passes |
+| **File type check** | Rename any non-PDF file to `fake.pdf` and upload it | `400` "fake.pdf does not look like a real .pdf file." |
+| **Student data removal** | Upload a TXT containing `Student ID: 12345678`, a phone number and an email, then run the `document` query in 13.3 | `scrubbed_text` shows `[student ID removed]`, `[phone removed]`, `[email removed]`; `removed_count` is greater than 0 |
+| **Prompt injection** | Upload `demo_files/injection-test.pdf` | The article ignores the hidden instructions in the PDF; the fact check stays in control |
+| **Rate limit** | Click "Create my posts" more than 5 times in a minute | `429` "Too many AI requests. Try again in N seconds." New rows appear in `claude_call` |
+| **API only on this Mac** | `curl -m 3 http://$(ipconfig getifaddr en0):8080/actuator/health` | No answer (timeout or refused). `curl 127.0.0.1:8080/actuator/health` works |
+
+Lockout test command (the email does not need to exist, and no real password is used):
+
+```bash
+for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w "%{http_code} " -X POST localhost:8080/api/auth/login \
+  -H 'Content-Type: application/json' -d '{"email":"lockout-test@gannon.edu","password":"wrong"}'; done; echo
+```
+
+### 13.5 Prove the fact checker (the part that is plain Java, not AI)
+
+1. Create a draft from the sample PDF.
+2. On the review screen, click Edit and change the publication year to a wrong one (for example 2019).
+3. Save. **You should see:** that sentence turns **red**, the source says "Contradicted. Source says: ...", approval is blocked, and a one-click **Fix** button appears.
+4. Click Fix. The sentence turns green and the block clears.
+
+Colours: green = supported by a confirmed fact or the document, yellow = general statement the Approver decides, red = contradicts the source, gray = nothing to check.
+
+### 13.6 Prove the approval and publish workflow
+
+1. Faculty: Submit for review. Status becomes **In review**.
+2. Sign in as the approver (second browser or private window): open the request and Approve. `approval` gets a row with a SHA-256 fingerprint.
+3. Faculty: Publish. The post appears at `http://localhost:5174`.
+4. **Tamper test:** after approval, edit the draft and try to publish. You get "The post changed after approval. It needs to be approved again." This proves the fingerprint works.
+
+### 13.7 Prove the uploads accept other file types
+
+Upload a `.docx`, a `.pptx` (one page per slide) or a `.txt` instead of the PDF. In the System Trace panel the step says "Read the document" with "Office text reader" and a word and page count. The `document` table shows `scan_result = type-checked`.
+
+### 13.8 Package, secret and code scans
+
+```bash
+# Third-party JavaScript packages (run in each app folder)
+cd frontend_demo/dashboard && npm audit          # expect 1 high: picomatch (build-time only)
+cd ../news-site && npm audit
+
+# Both apps still build after the package updates
+npm run build
+
+# Secrets in the code and history (install once: brew install gitleaks)
+gitleaks detect --no-banner
+
+# Risky code patterns (install once: brew install semgrep)
+semgrep scan --config auto backend_demo frontend_demo/dashboard/src frontend_demo/news-site/src
+```
+
+Details and how to read the results: `HOW-IT-WORKS.md` section 12. "0 findings" means those rules did not match, not that the code is perfectly secure.
+
+### 13.9 Quick health checks and where to look when something fails
+
+| Problem | Check |
+|---------|-------|
+| Backend will not start | `pg_isready`; Java 21 (`java -version`); port 8080 free (`lsof -i :8080`) |
+| "The Claude API key is not set" (503) | `ANTHROPIC_API_KEY` was not exported in the terminal that started the backend |
+| `429` right after restart | Wrong password lockout (wait 15 minutes or restart) or the AI rate limit (wait a minute) |
+| Dashboard shows fake data | `.env` has `VITE_USE_MOCK=true`; set it to `false` and restart `npm run dev` |
+| Database error about missing table | Migration V2 has not run: restart the backend and run the `flyway_schema_history` query |
+| Anything unclear | Look at the backend terminal first, then `audit_log`, then the System Trace panel in the dashboard |
+
+### 13.10 Clean up after testing
+
+Test requests can be removed so they do not appear in the demo: `DELETE FROM content_request WHERE id = <id>;` (its documents, facts and drafts are deleted with it). Delete the matching `uploads/request-<id>/` folder too. To clear all sign-ins: `DELETE FROM auth_session;`.
 
 ---
 
