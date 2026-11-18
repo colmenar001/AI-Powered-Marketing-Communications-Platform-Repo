@@ -2,7 +2,7 @@
 
 **Author:** Phurba (Backend Lead)
 **For:** Team Members — Victoria, Jaeven, Pal
-**Last Updated:** November 12, 2026
+**Last Updated:** November 18, 2026
 
 > Related docs: `HOW-IT-WORKS.md` (click-by-click, HTTPS, security scans) and `FEASIBILITY_DEMO.md` (quick start). Never put passwords, API keys or 2FA secrets in any of these files.
 
@@ -21,14 +21,15 @@
 9. [How to Run the System](#9-how-to-run-the-system)
 10. [API Endpoints Reference](#10-api-endpoints-reference)
 11. [File Structure Reference](#11-file-structure-reference)
+12. [Presentation: What Is Built Today vs. Planned](#12-presentation-what-is-built-today-vs-planned)
 
-Also in section 9: HTTPS with Caddy, the Claude rate limit, how to watch the AI traffic (9b), and the security checks (9c).
+Also in section 9: HTTPS with Caddy, the Claude rate limit, running the automated tests, how to watch the AI traffic (9b), and the security checks (9c).
 
 ---
 
 ## 1. What This Project Is
 
-An **AI-powered content management system** for Gannon University's CIS department. It helps faculty turn research papers (PDFs) into polished news articles for the department website — with AI-assisted writing, automated fact-checking, an approval workflow, and built-in security.
+An **AI-powered content management system** for Gannon University's CIS department. It helps faculty turn research papers (PDF, DOCX, PPTX or TXT) into polished news articles for the department website — with AI-assisted writing, automated fact-checking, an approval workflow, and built-in security.
 
 **Three apps run together on one machine:**
 
@@ -82,7 +83,7 @@ An **AI-powered content management system** for Gannon University's CIS departme
  │  Database      │  │  (External Cloud)      │
  │  Port 5432     │  │                        │
  │                │  │  api.anthropic.com     │
- │  10 tables     │  │  claude-haiku-4-5      │
+ │  12 tables     │  │  claude-haiku-4-5      │
  │  storing all   │  │                        │
  │  app data      │  │  Two AI calls:         │
  │                │  │  1. Extract facts      │
@@ -181,11 +182,11 @@ VITE_API_URL=http://localhost:8080
 
 | Package | Owner | Technology | Purpose |
 |---------|-------|-----------|---------|
-| `auth` | Jaeven | Spring Security, Argon2id, TOTP | Two-step login (password + 6-digit authenticator code), session tokens |
+| `auth` | Jaeven | Spring Security, Argon2id, TOTP | Two-step login (password + 6-digit authenticator code), session tokens stored (hashed) in PostgreSQL, login lockout, logout |
 | `config` | Jaeven | Spring Security, CORS | Which endpoints need login; approve/send-back need APPROVER role |
-| `security` | Pal | Regex-based redaction, audit log | Removes student IDs/emails/GPA before AI calls; writes AUDIT_LOG |
-| `document` | Phurba | Apache PDFBox | Reads PDF text page by page; saves uploads to `uploads/request-<id>/` |
-| `ai` | Phurba | Claude API (HTTPS) | Call 1: extract facts from PDF. Call 2: write article. Both return JSON |
+| `security` | Pal | Regex-based redaction, audit log | Removes student IDs, emails, phone numbers, SSNs, dates of birth, GPA and grades before AI calls; writes AUDIT_LOG |
+| `document` | Phurba | Apache PDFBox, zip/XML | Reads PDF, DOCX, PPTX (one page per slide) and TXT; checks that a file's contents match its extension; saves uploads to `uploads/request-<id>/` |
+| `ai` | Phurba | Claude API (HTTPS) | Call 1: extract facts from the document. Call 2: write article. Both return JSON. Rate limiter counts calls in PostgreSQL |
 | `factcheck` | Phurba | Plain Java (no AI) | Checks every number, date, name, link against confirmed facts and PDF |
 | `request` | Phurba | Spring Boot REST + JdbcTemplate | The full workflow: upload → generate → edit → submit → approve → publish |
 | `publicapi` | Phurba | Spring Boot REST | Read-only API for the news site: only published posts |
@@ -256,7 +257,7 @@ RequestService.java ── business logic (the main workflow file)
 ## 5. What We Store in the Database
 
 **Database name:** `cis_studio`
-**10 tables total.** Here is every table and what each column means:
+**12 tables total** (10 from migration V1, 2 added by V2). Here is every table and what each column means:
 
 ### Table 1: `APP_USER` — User Accounts
 
@@ -298,8 +299,8 @@ RequestService.java ── business logic (the main workflow file)
 | file_path | VARCHAR | Server path (e.g., uploads/request-1/research-paper.pdf) |
 | content_type | VARCHAR | MIME type (application/pdf) |
 | size_bytes | BIGINT | File size |
-| scan_result | VARCHAR | Malware scan result (placeholder) |
-| page_count | INT | Number of pages in the PDF |
+| scan_result | VARCHAR | `type-checked` = the file's first bytes match its extension. **Not a virus scan** (no malware engine runs yet) |
+| page_count | INT | Number of pages (PDF), slides (PPTX) or ~3000-character chunks (DOCX, TXT) |
 | scrubbed_text | TEXT | Full PDF text AFTER redaction (PII removed) |
 | pages_json | JSON | Array of text per page (page 1 text, page 2 text, etc.) |
 | removed_count | INT | How many PII items were removed (e.g., "2 items removed") |
@@ -372,7 +373,7 @@ RequestService.java ── business logic (the main workflow file)
 |--------|------|---------------|
 | id | BIGINT | Auto-generated ID |
 | user_email | VARCHAR | Who performed the action |
-| action | VARCHAR | What happened: UPLOAD, DRAFT_CREATED, DRAFT_EDITED, SUBMITTED, APPROVED, SENT_BACK, PUBLISHED, SIGN_IN_FAILED |
+| action | VARCHAR | What happened: UPLOAD, DRAFT_CREATED, DRAFT_EDITED, SUBMITTED, APPROVED, SENT_BACK, PUBLISHED, SIGN_IN, SIGN_IN_FAILED, SIGN_IN_LOCKED |
 | detail | TEXT | Extra info (e.g., "request 5", "2 student IDs removed") |
 | created_at | TIMESTAMP | When it happened |
 
@@ -387,6 +388,23 @@ RequestService.java ── business logic (the main workflow file)
 | tsv | TSVECTOR | PostgreSQL full-text search vector (auto-generated for fast searching) |
 
 **Pre-loaded with 3 passages:** faculty profiles, academic programs, department events. When generating an article, the system searches this table for relevant background info to give Claude more context.
+
+### Table 11: `AUTH_SESSION` — Sign-in State (added in V2)
+
+| Column | Type | What It Stores |
+|--------|------|---------------|
+| token_hash | TEXT (PK) | SHA-256 hash of the token. The token itself is never stored |
+| user_id | BIGINT | FK to APP_USER |
+| kind | TEXT | `PENDING` (password OK, 2FA not yet, 5 minutes) or `ACTIVE` (signed in, 8 hours) |
+| expires_at | TIMESTAMPTZ | After this the token is rejected; expired rows are purged every 10 minutes |
+
+### Table 12: `CLAUDE_CALL` — AI Usage Counter (added in V2)
+
+| Column | Type | What It Stores |
+|--------|------|---------------|
+| id | BIGSERIAL | Auto-generated ID |
+| user_email | TEXT | Who triggered the Claude call |
+| called_at | TIMESTAMPTZ | When. The rate limiter counts these rows, so limits survive a restart |
 
 ---
 
@@ -418,28 +436,31 @@ POST /api/auth/verify-2fa
 AuthController → validates TOTP code against totp_secret in APP_USER
        │
        ▼
-Creates session in memory (SessionStore.java) → Returns {token, user}
+Checks the lockout first (5 failures in 15 minutes locks the email for 15 minutes)
+       │
+       ▼
+Saves the session in PostgreSQL as a SHA-256 hash (SessionStore.java) → Returns {token, user}
        │
        ▼
 Dashboard stores token, uses it in all future requests as:
 Authorization: Bearer <token>
 ```
 
-### Step 2: Faculty Creates New Request + Uploads PDF
+### Step 2: Faculty Creates New Request + Uploads a Document
 
 ```text
-Faculty fills guided questions → selects template → uploads PDF
+Faculty fills guided questions → selects template → uploads PDF, DOCX, PPTX or TXT
        │
        ▼
-POST /api/requests (multipart: meta JSON + PDF file)
+POST /api/requests (multipart: meta JSON + file)
        │
        ▼
 RequestService.create():
   1. Check role = FACULTY
-  2. Validate file (must be PDF, max 20MB)
+  2. Validate file (PDF, DOCX, PPTX, TXT, JPG or PNG; max 20MB; first bytes must match the extension)
   3. Save file to uploads/request-{id}/ on disk
-  4. PdfReader reads PDF page by page (Apache PDFBox)
-  5. Redactor removes student IDs, emails, GPAs, grades
+  4. PdfReader (PDFBox) or OfficeTextReader reads the text, one "page" per PDF page or PPTX slide
+  5. Redactor removes student IDs, emails, phone numbers, SSNs, dates of birth, GPAs, grades
      └── Logged: "1 student ID, 1 email removed before any AI call"
   6. ClaudeClient Call #1: Extract key facts
      └── Sends scrubbed text in <document> tags
@@ -639,7 +660,8 @@ Claude responds:
 ### Authentication (Jaeven)
 
 - **Two-step login:** Password (Argon2id hash) + TOTP 6-digit code
-- **Sessions:** Stored in memory (restarting server signs everyone out)
+- **Lockout:** 5 wrong passwords or 2FA codes within 15 minutes lock that email for 15 minutes (HTTP 429). Applies to unknown emails too, so it does not reveal which accounts exist. The lock is in memory, so a restart unlocks
+- **Sessions:** Stored in PostgreSQL (`AUTH_SESSION`) as SHA-256 hashes, so a restart no longer signs everyone out and a database leak does not hand out working tokens. 8-hour expiry; `POST /api/auth/logout` ends a session
 - **Token:** Passed as `Authorization: Bearer <token>` on every request
 
 ### Authorization (Jaeven)
@@ -648,10 +670,12 @@ Claude responds:
   - `FACULTY` — can create/edit/submit/publish their own requests
   - `APPROVER` — can approve/send-back any request, sees all requests
   - Faculty calling approve endpoint → gets HTTP 403 Forbidden
+  - The role is checked twice: by Spring Security on the URL, and again inside `RequestService.approve` / `sendBack`. An approver also cannot approve their own request
 
 ### Data Protection (Pal)
 
-- **Redaction filter** — removes student PII before any AI call
+- **Redaction filter** — removes student PII before any AI call (regex-based; it does not find names. Presidio is the planned upgrade)
+- **File checks** — a file whose first bytes do not match its extension is rejected (a renamed .exe cannot pass as a PDF). This is not antivirus
 - **Audit logging** — every action recorded in AUDIT_LOG table
 - **SHA-256 fingerprints** — proves approved content wasn't modified before publishing
 - **Prompt injection protection** — PDF text is wrapped in `<document>` tags and treated as data, not instructions
@@ -660,6 +684,7 @@ Claude responds:
 
 - Only `localhost:5173` and `localhost:5174` can call the backend
 - Prevents unauthorized websites from making API calls
+- The backend listens on `127.0.0.1` only (`SERVER_ADDRESS` to change), so other computers on the network cannot reach the plain-HTTP API
 
 ---
 
@@ -736,7 +761,19 @@ Caddy is a reverse proxy that puts HTTPS in front of the three servers. Start th
 
 ### Claude rate limit
 
-To protect the API budget, each user can trigger at most 5 Claude calls per minute and the whole server 200 per day (`ClaudeRateLimiter.java`, settings under `claude.rate-limit` in `application.yml`). Upload and "Create my posts" each count as one call. If you hit the limit, wait a minute.
+To protect the API budget, each user can trigger at most 5 Claude calls per minute and the whole server 200 per day (`ClaudeRateLimiter.java`, settings under `claude.rate-limit` in `application.yml`). Upload and "Create my posts" each count as one call. Calls are recorded in the `claude_call` table, so a restart does not reset the limits. If you hit the limit, wait a minute.
+
+### Run the automated tests
+
+```bash
+cd backend_demo/backend
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+mvn test
+```
+
+25 tests, no database or API key needed: fact checker (wrong year, invented number, student data, missing alt text), redactor, login lockout, DOCX/PPTX/TXT reading and file-type check, and the approval rules (faculty cannot approve, no self-approval, only "In review" can be approved). The same tests run on every pull request in `.github/workflows/ci.yml`, together with the frontend builds, `npm audit` and Gitleaks.
+
+On first start after this update the backend applies migration `V2__sessions_and_ai_usage.sql` by itself.
 
 ---
 
@@ -766,8 +803,9 @@ DEBUG [Claude API] <- reply: {"title": ...}  (Claude's JSON answer)
 | Tool | Checks | Result (2026-11-04) |
 |------|--------|---------------------|
 | Semgrep | Our Java/React code for risky patterns | 0 findings |
-| Gitleaks | All commits and files for leaked keys | 0 leaks |
-| npm audit | Third-party JavaScript packages | Dashboard 6, news site 5 (none critical) |
+| Gitleaks | All commits and files for leaked keys | 0 leaks (2026-11-04); also runs in CI on every PR |
+| npm audit | Third-party JavaScript packages | 2026-11-18: axios, react-router, vite and esbuild advisories fixed. 1 high finding left (`picomatch` via `vite-plugin-singlefile`, build-time only) |
+| `mvn test` | Our own logic: fact checker, redactor, lockout, approvals | 25 tests pass |
 
 Commands and how to read the results are in `HOW-IT-WORKS.md` section 12. "0 findings" does not mean "secure", only that those rules did not match.
 
@@ -781,13 +819,16 @@ Commands and how to read the results are in `HOW-IT-WORKS.md` section 12. "0 fin
 |--------|------|------|----------|
 | POST | `/api/auth/login` | `{email, password}` | `{twoFactorRequired, pendingToken}` |
 | POST | `/api/auth/verify-2fa` | `{code, email, pendingToken}` | `{token, user: {email, name, role}}` |
+| POST | `/api/auth/logout` | header `Authorization: Bearer <token>` | `{ok: true}` (ends the session) |
+
+Both login steps answer HTTP 429 after 5 failed attempts (see lockout in section 8).
 
 ### Requests (Login required)
 
 | Method | Path | Who | What It Does |
 |--------|------|-----|-------------|
 | GET | `/api/requests` | Any logged-in | List requests (faculty sees own; approver sees all) |
-| POST | `/api/requests` | FACULTY | Upload PDF + create request (multipart: meta JSON + files) |
+| POST | `/api/requests` | FACULTY | Upload document (PDF, DOCX, PPTX, TXT) + create request (multipart: meta JSON + files) |
 | GET | `/api/requests/{id}` | Any logged-in | Get full request details (facts, draft, checks, trace) |
 | POST | `/api/requests/{id}/generate` | Owner | Confirm facts + generate article |
 | PUT | `/api/requests/{id}/draft` | Owner | Save edited article (creates new version) |
@@ -816,12 +857,13 @@ AI-Powered-Marketing-Communications-Platform-Repo/
 │   │   ├── StudioApplication.java           # Main entry point
 │   │   ├── ai/
 │   │   │   ├── ClaudeClient.java            # HTTPS calls to Claude API (+ traffic log)
-│   │   │   ├── ClaudeRateLimiter.java       # 5/min per user, 200/day per server
+│   │   │   ├── ClaudeRateLimiter.java       # 5/min per user, 200/day per server (counted in PostgreSQL)
 │   │   │   └── Prompts.java                 # System prompts for AI calls
 │   │   ├── auth/
 │   │   │   ├── AuthController.java          # Login + 2FA endpoints
 │   │   │   ├── Session.java                 # User session record
-│   │   │   ├── SessionStore.java            # In-memory session storage
+│   │   │   ├── SessionStore.java            # Sessions in PostgreSQL (hashed tokens)
+│   │   │   ├── LoginThrottle.java           # Lockout after 5 failed attempts
 │   │   │   ├── TokenFilter.java             # Validates Bearer tokens
 │   │   │   └── UserSeeder.java              # Creates demo accounts on startup
 │   │   ├── config/
@@ -834,6 +876,8 @@ AI-Powered-Marketing-Communications-Platform-Repo/
 │   │   │   └── AuditLog.java                # Writes to AUDIT_LOG table
 │   │   ├── document/
 │   │   │   ├── PdfReader.java               # Apache PDFBox: reads PDF pages
+│   │   │   ├── OfficeTextReader.java        # Reads DOCX, PPTX, TXT
+│   │   │   ├── FileSignature.java           # Checks file contents match the extension
 │   │   │   └── FileStorage.java             # Saves uploaded files to disk
 │   │   ├── factcheck/
 │   │   │   └── FactChecker.java             # Sentence-by-sentence validation
@@ -848,7 +892,9 @@ AI-Powered-Marketing-Communications-Platform-Repo/
 │   └── src/main/resources/
 │       ├── application.yml                  # All configuration
 │       └── db/migration/
-│           └── V1__init.sql                 # Database schema (all 10 tables)
+│           ├── V1__init.sql                 # Database schema (10 tables)
+│           └── V2__sessions_and_ai_usage.sql # AUTH_SESSION, CLAUDE_CALL
+│   └── src/test/java/edu/gannon/cis/studio/ # 25 unit tests (security, factcheck, auth, document, request)
 │
 ├── frontend_demo/
 │   ├── dashboard/                           # Faculty + Approver UI (port 5173)
@@ -867,12 +913,45 @@ AI-Powered-Marketing-Communications-Platform-Repo/
 │
 ├── Doc_files/                               # Design documents, analyses, meeting minutes
 │
+├── .github/workflows/ci.yml                 # CI: tests, builds, npm audit, Gitleaks
 ├── Caddyfile                                # Optional HTTPS reverse proxy config
 ├── HOW-IT-WORKS.md                          # Click-by-click walkthrough, HTTPS, security scans
 ├── FEASIBILITY_DEMO.md                      # Quick-start guide
 ├── README-Phurba.md                         # This file
 └── .gitignore
 ```
+
+---
+
+## 12. Presentation: What Is Built Today vs. Planned
+
+Use this to be clear about scope in the presentation.
+
+**Built and working (Website channel, end to end):**
+
+| Area | What the audience can see |
+|------|---------------------------|
+| Sign-in | Password + authenticator code; lockout after 5 wrong tries; sessions survive a restart |
+| Upload | PDF, DOCX, PPTX or TXT; a fake file renamed to .pdf is rejected |
+| Privacy | Student IDs, emails, phones, SSNs, dates of birth, GPAs and grades removed *before* the text goes to Claude |
+| AI | Two Claude calls (find facts, write article); live `[Claude API]` log lines show exactly what is sent and received |
+| Fact check | Plain Java, no AI: every sentence is green / yellow / red against the confirmed facts and the document. A wrong year blocks approval and offers a one-click fix |
+| Approval | Approver role only, no self-approval, SHA-256 fingerprint proves the published text is the approved text |
+| Publish | The article appears on the public CIS News site |
+| Quality | 25 automated tests, CI on every PR, Semgrep, Gitleaks, `npm audit` |
+
+**Suggested 5-minute demo order:** (1) sign in as faculty with 2FA; (2) upload `demo_files/sample-research-paper.pdf`; (3) show the backend log lines; (4) confirm facts and create the posts; (5) show a red sentence and fix it; (6) submit, then sign in as the approver and approve; (7) publish and open the news site; (8) run `mvn test` or show `injection-test.pdf` being ignored.
+
+**Planned, not built yet (say so honestly):**
+
+- Email and social media channels (only the website channel exists; `CONTENT_REQUEST.channel` is always `website`)
+- Real virus scanning of uploads (ClamAV or similar)
+- Microsoft Presidio for student-data detection (our regex filter does not find names)
+- Reading text from images (OCR) and rendering the header image on the server
+- Auto-publish without an approver (PR #18) is on hold until its review findings are fixed
+- Lockout state and the production-grade deployment (real TLS certificates, a managed database)
+
+**Before demo day:** start the backend with `ANTHROPIC_API_KEY` set, run the sample PDF once, and check `pg_isready`. Full checklist: `HOW-IT-WORKS.md` section 17.
 
 ---
 
