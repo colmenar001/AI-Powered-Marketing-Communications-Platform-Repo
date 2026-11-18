@@ -10,6 +10,8 @@ import edu.gannon.cis.studio.auth.Session;
 import edu.gannon.cis.studio.common.ApiException;
 import edu.gannon.cis.studio.common.Trace;
 import edu.gannon.cis.studio.document.FileStorage;
+import edu.gannon.cis.studio.document.FileSignature;
+import edu.gannon.cis.studio.document.OfficeTextReader;
 import edu.gannon.cis.studio.document.PdfReader;
 import edu.gannon.cis.studio.factcheck.FactChecker;
 import edu.gannon.cis.studio.security.AuditLog;
@@ -39,6 +41,7 @@ public class RequestService {
     public record FactIn(String key, String value, Boolean confirmed, String source) {}
     public record ArticleIn(String headline, String summary, String body, String cta, String altText) {}
 
+    private static final Set<String> READABLE = Set.of("pdf", "docx", "pptx", "txt");
     private static final Set<String> ALLOWED = Set.of("pdf", "docx", "pptx", "txt", "jpg", "jpeg", "png");
     private static final List<String[]> FACT_FIELDS = List.of(
         new String[]{"title", "Title"}, new String[]{"authors", "Authors"}, new String[]{"published", "Published"},
@@ -49,16 +52,30 @@ public class RequestService {
     private final ObjectMapper mapper;
     private final FileStorage storage;
     private final PdfReader pdf;
+    private final OfficeTextReader office;
     private final Redactor redactor;
     private final ClaudeClient claude;
     private final ClaudeRateLimiter limiter;
     private final FactChecker checker;
     private final AuditLog audit;
 
-    public RequestService(JdbcTemplate db, ObjectMapper mapper, FileStorage storage, PdfReader pdf, Redactor redactor,
+    public RequestService(JdbcTemplate db, ObjectMapper mapper, FileStorage storage, PdfReader pdf, OfficeTextReader office, Redactor redactor,
                           ClaudeClient claude, ClaudeRateLimiter limiter, FactChecker checker, AuditLog audit) {
-        this.db = db; this.mapper = mapper; this.storage = storage; this.pdf = pdf; this.redactor = redactor;
+        this.db = db; this.mapper = mapper; this.storage = storage; this.pdf = pdf; this.office = office; this.redactor = redactor;
         this.claude = claude; this.limiter = limiter; this.checker = checker; this.audit = audit;
+    }
+
+    private List<String> readPages(String ext, byte[] bytes) {
+        try {
+            return switch (ext) {
+                case "docx" -> office.readDocx(bytes);
+                case "pptx" -> office.readPptx(bytes);
+                case "txt" -> office.readTxt(bytes);
+                default -> pdf.readPages(bytes);
+            };
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest(e.getMessage());
+        }
     }
 
     // ---------------------------------------------------------------- step 4: upload and find facts
@@ -67,15 +84,16 @@ public class RequestService {
         if (!"FACULTY".equals(user.role())) throw ApiException.forbidden("Only faculty can create requests.");
         trace.step("Check sign-in and role", "Spring Security", "Faculty role, 2FA verified");
 
-        if (files == null || files.isEmpty()) throw ApiException.badRequest("Upload at least one PDF.");
+        if (files == null || files.isEmpty()) throw ApiException.badRequest("Upload at least one document (PDF, DOCX, PPTX or TXT).");
         MultipartFile paper = null;
         for (MultipartFile f : files) {
             String ext = ext(f.getOriginalFilename());
             if (!ALLOWED.contains(ext)) throw ApiException.badRequest(f.getOriginalFilename() + ": use PDF, DOCX, PPTX, TXT, JPG or PNG.");
             if (f.getSize() > 20L * 1024 * 1024) throw ApiException.badRequest(f.getOriginalFilename() + " is larger than 20 MB.");
-            if (paper == null && ext.equals("pdf")) paper = f;
+            if (!FileSignature.matches(ext, f.getBytes())) throw ApiException.badRequest(f.getOriginalFilename() + " does not look like a real ." + ext + " file.");
+            if (paper == null && READABLE.contains(ext)) paper = f;
         }
-        if (paper == null) throw ApiException.badRequest("Add the PDF this article is based on. Only PDFs are read in this version.");
+        if (paper == null) throw ApiException.badRequest("Add the PDF, DOCX, PPTX or TXT file this article is based on.");
         trace.step("Check file types and sizes", "Spring Boot", files.size() + " file(s), under 20 MB each");
         limiter.acquire(user.email());   // before anything is saved, so a rejected request leaves nothing behind
 
@@ -94,9 +112,9 @@ public class RequestService {
             var path = storage.save(id, f.getOriginalFilename(), bytes);
             if (f == paper) {
                 trace.step("Save request and files", "PostgreSQL", "CONTENT_REQUEST #" + id + ", files in uploads/request-" + id);
-                List<String> pages = pdf.readPages(bytes);
+                List<String> pages = readPages(ext(f.getOriginalFilename()), bytes);
                 int words = pages.stream().mapToInt(p -> p.isBlank() ? 0 : p.split("\\s+").length).sum();
-                trace.step("Read the PDF", "Apache PDFBox", String.format("%,d words from %d pages", words, pages.size()));
+                trace.step("Read the document", ext(f.getOriginalFilename()).equals("pdf") ? "Apache PDFBox" : "Office text reader", String.format("%,d words from %d pages", words, pages.size()));
                 for (String p : pages) {
                     var r = redactor.scrub(p);
                     scrubbedPages.add(r.text());
@@ -104,11 +122,11 @@ public class RequestService {
                     kinds.addAll(r.kinds());
                 }
                 trace.step("Remove student data", "Redaction filter", removed == 0 ? "Nothing found" : String.join(", ", kinds) + " removed before any AI call");
-                db.update("INSERT INTO document (request_id, file_name, file_path, content_type, size_bytes, scan_result, page_count, scrubbed_text, pages_json, removed_count) VALUES (?, ?, ?, ?, ?, 'checked', ?, ?, ?, ?)",
+                db.update("INSERT INTO document (request_id, file_name, file_path, content_type, size_bytes, scan_result, page_count, scrubbed_text, pages_json, removed_count) VALUES (?, ?, ?, ?, ?, 'type-checked', ?, ?, ?, ?)",
                     id, f.getOriginalFilename(), path.toString(), f.getContentType(), f.getSize(), pages.size(),
                     String.join("\n\n", scrubbedPages), mapper.writeValueAsString(scrubbedPages), removed);
             } else {
-                db.update("INSERT INTO document (request_id, file_name, file_path, content_type, size_bytes, scan_result) VALUES (?, ?, ?, ?, ?, 'checked')",
+                db.update("INSERT INTO document (request_id, file_name, file_path, content_type, size_bytes, scan_result) VALUES (?, ?, ?, ?, ?, 'type-checked')",
                     id, f.getOriginalFilename(), path.toString(), f.getContentType(), f.getSize());
             }
         }
@@ -200,6 +218,7 @@ public class RequestService {
     // ---------------------------------------------------------------- step 9: approver
     public Map<String, Object> approve(Session user, long id, String comment) throws Exception {
         Trace trace = new Trace();
+        if (!"APPROVER".equals(user.role())) throw ApiException.forbidden("Only an approver can approve a request.");
         Map<String, Object> req = row(id);
         trace.step("Check approver role", "Spring Security", "APPROVER role");
         if (!"In review".equals(req.get("status"))) throw ApiException.conflict("Only drafts waiting for approval can be approved.");
@@ -219,6 +238,7 @@ public class RequestService {
     }
 
     public Map<String, Object> sendBack(Session user, long id, String comment) throws Exception {
+        if (!"APPROVER".equals(user.role())) throw ApiException.forbidden("Only an approver can send a request back.");
         Map<String, Object> req = row(id);
         if (!"In review".equals(req.get("status"))) throw ApiException.conflict("Only drafts waiting for approval can be sent back.");
         String c = comment == null || comment.isBlank() ? "Please revise." : comment;

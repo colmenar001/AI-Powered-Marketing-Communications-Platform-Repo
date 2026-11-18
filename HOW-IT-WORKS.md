@@ -418,7 +418,7 @@ that builds SQL by string concatenation, and Gitleaks detects a correctly shaped
 
 ### What none of these catch
 
-No login lockout, sessions held in memory, the regex-based student-data filter, no real virus scan on uploads, the
+The regex-based student-data filter, no real virus scan on uploads, the
 logic risks in the PR #18 review, and vulnerabilities in the **Java** dependencies (Spring, PDFBox, Bouncy Castle). For
 those: manual review and tests (section 13 lists what is still a stand-in), OWASP Dependency-Check (`mvn org.owasp:dependency-check-maven:check`), or
 Semgrep's supply-chain scan after `semgrep login`. Run all three tools before a demo or a release.
@@ -440,15 +440,15 @@ Real in this code:
 - Code, history and dependencies are scanned with Semgrep, Gitleaks and `npm audit` (section 12).
 
 Stand-ins and limits (be honest about these in the demo):
-- `scan_result = 'checked'` is a **label, not a virus scan**. No malware scanner runs.
-- The redactor is a handful of regular expressions, not a full PII engine (the design names Microsoft Presidio).
-- Sessions, pending tokens and rate-limit counters are **in memory**: a restart signs everyone out and resets limits.
-- No login lockout: wrong passwords are logged but not blocked after N tries.
+- `scan_result = 'type-checked'` means the file's first bytes match its extension (a renamed .exe is rejected). **It is not a virus scan**; no malware engine runs (ClamAV would be the next step).
+- The redactor is a set of regular expressions (student ID, email, phone, SSN, date of birth, GPA, grades), not a full PII engine. It does not find names. The design names Microsoft Presidio.
+- Sessions, pending tokens and the AI rate-limit counters are stored in PostgreSQL (`auth_session`, `claude_call`), so a restart no longer signs people out or resets the limits. Session tokens are stored only as SHA-256 hashes. `POST /api/auth/logout` ends a session.
+- Login lockout: 5 wrong passwords or 2FA codes within 15 minutes lock that email for 15 minutes (`LoginThrottle`). The lock itself is in memory, so a restart unlocks.
 - CSRF protection is off. That is acceptable here because auth uses a bearer header, not cookies.
 - No email, no social posting, no real header-image rendering; the template preview is drawn in the browser.
-- Only PDFs are read; DOCX/PPTX/TXT/images upload but are not read.
-- HTTPS uses a **development certificate** from Caddy's local authority, only on this Mac. The plain ports 5173, 5174 and 8080 stay open, and Caddy-to-app traffic is plain HTTP on localhost.
-- `npm audit` currently reports high-severity findings (section 12) that are not fixed yet.
+- PDF, DOCX, PPTX (one page per slide) and TXT are read. JPG/PNG upload as supporting files but no text is read from images (no OCR).
+- HTTPS uses a **development certificate** from Caddy's local authority, only on this Mac. The plain ports 5173, 5174 and 8080 stay open but only on this Mac (the API binds to 127.0.0.1, set `SERVER_ADDRESS` to change it), and Caddy-to-app traffic is plain HTTP on localhost.
+- `npm audit` after the 2026-11-18 fixes: axios, react-router-dom, vite 5.4.21 and esbuild (override to 0.25.12) are fixed. One high finding remains, `picomatch` via `vite-plugin-singlefile`; it only runs at build time, not in the shipped site.
 
 ---
 
@@ -501,6 +501,8 @@ stranded in-review requests). Update sections 8 and 9 here when it lands.
 
 ## 17. Demo day checklist
 
+- Run `mvn test` in `backend_demo/backend` (25 tests: fact checker, redactor, lockout, file reading, approval rules). The same tests, plus builds, `npm audit` and Gitleaks, run on every PR in `.github/workflows/ci.yml`.
+- The backend now applies migration V2 on first start (adds `auth_session` and `claude_call`).
 - PostgreSQL running (`pg_isready`), backend on 8080, dashboard 5173, news site 5174.
 - Use `demo_files/sample-research-paper.pdf` with content type **Research paper**. The Messi biography does not fit that type.
 - Start the backend with **Java 21** (`export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`). This Mac has several JDKs.
