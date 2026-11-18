@@ -24,7 +24,7 @@
 12. [Presentation: What Is Built Today vs. Planned](#12-presentation-what-is-built-today-vs-planned)
 13. [How to Test and Prove Every Feature](#13-how-to-test-and-prove-every-feature)
 
-Also in section 9: HTTPS with Caddy, the Claude rate limit, running the automated tests, how to watch the AI traffic (9b), and the security checks (9c).
+Also in section 9: HTTPS with Caddy, the Claude rate limit, running the automated tests, and the latest security results (9b). To watch the AI traffic live, see 13.2.
 
 ---
 
@@ -143,7 +143,7 @@ Faculty publishes → article appears on News Site
 **Location:** `frontend_demo/dashboard/`
 **What it does:** The main interface for faculty and approvers.
 
-- **Faculty** can: create a new request, upload PDFs, confirm facts, generate articles, edit text, submit for review, publish
+- **Faculty** can: create a new request, upload documents, confirm facts, generate articles, edit text, submit for review, publish
 - **Approver** can: see all pending requests, approve or send back with comments
 - **System Trace panel** shows real-time steps: which technology handled each step and how long it took
 - **Fact-check colors:** green (supported), yellow (unclear), red (contradicted), gray (no claim)
@@ -188,7 +188,7 @@ VITE_API_URL=http://localhost:8080
 | `security` | Pal | Regex-based redaction, audit log | Removes student IDs, emails, phone numbers, SSNs, dates of birth, GPA and grades before AI calls; writes AUDIT_LOG |
 | `document` | Phurba | Apache PDFBox, zip/XML | Reads PDF, DOCX, PPTX (one page per slide) and TXT; checks that a file's contents match its extension; saves uploads to `uploads/request-<id>/` |
 | `ai` | Phurba | Claude API (HTTPS) | Call 1: extract facts from the document. Call 2: write article. Both return JSON. Rate limiter counts calls in PostgreSQL |
-| `factcheck` | Phurba | Plain Java (no AI) | Checks every number, date, name, link against confirmed facts and PDF |
+| `factcheck` | Phurba | Plain Java (no AI) | Checks every number, date, name, link against confirmed facts and the document |
 | `request` | Phurba | Spring Boot REST + JdbcTemplate | The full workflow: upload → generate → edit → submit → approve → publish |
 | `publicapi` | Phurba | Spring Boot REST | Read-only API for the news site: only published posts |
 | `common` | Phurba | Java | Shared utilities: ApiException, Trace |
@@ -204,7 +204,7 @@ VITE_API_URL=http://localhost:8080
 - **Authentication:** After login, every request includes `Authorization: Bearer <token>` header
 - **CORS:** Backend only accepts requests from `localhost:5173` and `localhost:5174` (set in `SecurityConfig.java`)
 - **Data format:** JSON (request bodies and responses)
-- **File uploads:** Multipart form data (PDF files + JSON metadata)
+- **File uploads:** Multipart form data (document files + JSON metadata)
 
 ### News Site → Backend
 
@@ -290,7 +290,7 @@ RequestService.java ── business logic (the main workflow file)
 | created_at | TIMESTAMP | When request was created |
 | updated_at | TIMESTAMP | Last modification time |
 
-### Table 3: `DOCUMENT` — Uploaded PDF Files
+### Table 3: `DOCUMENT` — Uploaded Files
 
 | Column | Type | What It Stores |
 |--------|------|---------------|
@@ -302,11 +302,11 @@ RequestService.java ── business logic (the main workflow file)
 | size_bytes | BIGINT | File size |
 | scan_result | VARCHAR | `type-checked` = the file's first bytes match its extension. **Not a virus scan** (no malware engine runs yet) |
 | page_count | INT | Number of pages (PDF), slides (PPTX) or ~3000-character chunks (DOCX, TXT) |
-| scrubbed_text | TEXT | Full PDF text AFTER redaction (PII removed) |
+| scrubbed_text | TEXT | Full document text AFTER redaction (PII removed) |
 | pages_json | JSON | Array of text per page (page 1 text, page 2 text, etc.) |
 | removed_count | INT | How many PII items were removed (e.g., "2 items removed") |
 
-### Table 4: `KEY_FACT` — Facts Extracted from PDF by Claude
+### Table 4: `KEY_FACT` — Facts Extracted by Claude
 
 | Column | Type | What It Stores |
 |--------|------|---------------|
@@ -314,8 +314,8 @@ RequestService.java ── business logic (the main workflow file)
 | request_id | BIGINT | FK to CONTENT_REQUEST |
 | position | INT | Order of the fact (1, 2, 3...) |
 | fact_key | VARCHAR | What kind of fact: Title, Authors, Published, Main finding, Link, When, Where |
-| fact_value | TEXT | The actual value Claude extracted from the PDF |
-| source | VARCHAR | Where in the PDF this was found (e.g., "page 1") |
+| fact_value | TEXT | The actual value Claude extracted from the document |
+| source | VARCHAR | Where in the document this was found (e.g., "page 1") |
 | confirmed | BOOLEAN | Has the faculty confirmed this fact is correct? |
 
 ### Table 5: `DRAFT` — Generated Article Versions
@@ -342,7 +342,7 @@ RequestService.java ── business logic (the main workflow file)
 | position | INT | Sentence number in the article (1, 2, 3...) |
 | text | TEXT | The actual sentence text |
 | status | VARCHAR | `supported` (green), `unclear` (yellow), `contradicted` (red), `none` (gray) |
-| source | VARCHAR | Which fact or PDF section supports/contradicts this |
+| source | VARCHAR | Which fact or document section supports/contradicts this |
 | fix_from | TEXT | If contradicted: what the wrong text says |
 | fix_to | TEXT | If contradicted: what it should say (auto-correction suggestion) |
 
@@ -504,7 +504,7 @@ RequestService.generate():
   4. ClaudeClient Call #2: Write article
      └── Claude returns JSON: {headline, summary, body, cta, altText}
   5. FactChecker validates every sentence:
-     └── Compares each sentence against confirmed facts + PDF text
+     └── Compares each sentence against confirmed facts + document text
      └── Colors: green (supported), yellow (unclear), red (contradicted), gray (no claim)
   6. Check rules: headline length, word count, author names, student data, alt text
   7. Save to database:
@@ -651,7 +651,7 @@ Claude responds:
 
 | Call | When | Input | Output |
 |------|------|-------|--------|
-| **#1: Extract Facts** | After PDF upload | Scrubbed PDF text in `<document>` tags | JSON: `{title, authors, published, mainFinding, link, eventDate, eventPlace}` |
+| **#1: Extract Facts** | After upload | Scrubbed document text in `<document>` tags | JSON: `{title, authors, published, mainFinding, link, eventDate, eventPlace}` |
 | **#2: Write Article** | After facts confirmed | Confirmed facts + background from KB + document text + guided answers | JSON: `{headline, summary, body, cta, altText}` |
 
 ---
@@ -661,7 +661,7 @@ Claude responds:
 ### Authentication (Jaeven)
 
 - **Two-step login:** Password (Argon2id hash) + TOTP 6-digit code
-- **Lockout:** 5 wrong passwords or 2FA codes within 15 minutes lock that email for 15 minutes (HTTP 429). Applies to unknown emails too, so it does not reveal which accounts exist. The lock is in memory, so a restart unlocks
+- **Lockout:** 5 wrong passwords or 2FA codes within 15 minutes lock that email for 15 minutes (HTTP 429). It applies to unknown emails too, so it does not reveal which accounts exist. The lock is kept in memory, so a restart unlocks it.
 - **Sessions:** Stored in PostgreSQL (`AUTH_SESSION`) as SHA-256 hashes, so a restart no longer signs everyone out and a database leak does not hand out working tokens. 8-hour expiry; `POST /api/auth/logout` ends a session
 - **Token:** Passed as `Authorization: Bearer <token>` on every request
 
@@ -679,7 +679,7 @@ Claude responds:
 - **File checks** — a file whose first bytes do not match its extension is rejected (a renamed .exe cannot pass as a PDF). This is not antivirus
 - **Audit logging** — every action recorded in AUDIT_LOG table
 - **SHA-256 fingerprints** — proves approved content wasn't modified before publishing
-- **Prompt injection protection** — PDF text is wrapped in `<document>` tags and treated as data, not instructions
+- **Prompt injection protection** — document text is wrapped in `<document>` tags and treated as data, not instructions
 
 ### CORS
 
@@ -737,12 +737,14 @@ printf 'VITE_USE_MOCK=false\nVITE_API_URL=http://localhost:8080\n' > .env
 npm run dev
 ```
 
-### Login Credentials
+### Login Accounts
 
-| Account | Password | Role |
-|---------|----------|------|
-| `faculty@gannon.edu` | ChangeMe-Faculty1 | FACULTY |
-| `approver@gannon.edu` | ChangeMe-Approver1 | APPROVER |
+| Account | Role |
+|---------|------|
+| `faculty@gannon.edu` | FACULTY |
+| `approver@gannon.edu` | APPROVER |
+
+The demo passwords are set in `backend_demo/backend/src/main/resources/application.yml` (or by the `FACULTY_PASSWORD` and `APPROVER_PASSWORD` environment variables). They are not repeated here. Accounts are created on first start only, so changing a password in `application.yml` later does not change an existing account.
 
 **2FA:** On first backend start, the console prints setup keys. Add them to your authenticator app (Google Authenticator, Microsoft Authenticator, etc.) using "Enter a setup key" → Time-based.
 
@@ -778,37 +780,16 @@ On first start after this update the backend applies migration `V2__sessions_and
 
 ---
 
-## 9b. Seeing the AI Traffic (for demos and debugging)
+## 9b. Security Checks and Test Results
 
-Only the backend talks to the Claude API; the browser never does. To watch that traffic live, run the backend in a visible terminal. `ClaudeClient.java` logs every call:
-
-```text
-INFO  [Claude API] -> POST /v1/messages model=claude-haiku-4-5 chars_sent=14820
-DEBUG [Claude API] -> system: ...            (the instructions we send)
-DEBUG [Claude API] -> user: <document>...    (the REDACTED PDF text)
-INFO  [Claude API] <- 200 in 2800 ms, input_tokens=... output_tokens=...
-DEBUG [Claude API] <- reply: {"title": ...}  (Claude's JSON answer)
-```
-
-- The API key is **never** logged. The `DEBUG` lines contain document text, so do not paste or commit this output.
-- To hide the full text and keep only the short `->` / `<-` lines, set `edu.gannon.cis.studio.ai: INFO` in `application.yml`.
-- **Browser side:** Chrome DevTools, Network tab. You will see `POST /api/requests` and `/generate` going to our server, and no request to `anthropic.com`.
-- **Stored history:** `psql cis_studio -c "SELECT * FROM audit_log ORDER BY id DESC LIMIT 20;"` shows who did what and when.
-
-**Demo order:** draw the flow (Browser -> Spring Boot -> Claude), upload the sample PDF, point at the log lines, show the facts that came back, then show the colour-coded fact check and the `audit_log` rows. Use `demo_files/injection-test.pdf` to show the prompt-injection defence.
-
----
-
-## 9c. Security Checks We Run
-
-| Tool | Checks | Result (2026-11-04) |
+| Tool | Checks | Latest result |
 |------|--------|---------------------|
-| Semgrep | Our Java/React code for risky patterns | 0 findings |
+| Semgrep | Our Java/React code for risky patterns | 0 findings (2026-11-04) |
 | Gitleaks | All commits and files for leaked keys | 0 leaks (2026-11-04); also runs in CI on every PR |
 | npm audit | Third-party JavaScript packages | 2026-11-18: axios, react-router, vite and esbuild advisories fixed. 1 high finding left (`picomatch` via `vite-plugin-singlefile`, build-time only) |
 | `mvn test` | Our own logic: fact checker, redactor, lockout, approvals | 25 tests pass |
 
-Commands and how to read the results are in `HOW-IT-WORKS.md` section 12. "0 findings" does not mean "secure", only that those rules did not match.
+Commands to re-run each one are in section 13. How to read the results is in `HOW-IT-WORKS.md` section 12. "0 findings" does not mean "secure", only that those rules did not match.
 
 ---
 
