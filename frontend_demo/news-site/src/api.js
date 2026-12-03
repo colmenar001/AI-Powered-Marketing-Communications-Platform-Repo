@@ -36,6 +36,17 @@ const SAMPLE_EVENTS = [
   { id: 'e3', title: 'Undergraduate research info session', date: '2026-12-03', detail: 'Zurn 101 · 12:00 PM' },
 ];
 
+// Knowledge base for students: only entries meant for students or everyone. Faculty-only entries are never returned here.
+const SAMPLE_KB = ['Course prerequisites', 'Course schedules', 'Financial aid', 'Bachelor degree requirements', 'Admission requirements'].map((h, i) => ({
+  id: i + 1, heading: h, category: h, audience: 'student', source: 'sample', text: `SAMPLE ENTRY. Replace with the official ${h.toLowerCase()} text.` }));
+
+export async function getKb(q = '') {
+  if (USE_MOCK) return SAMPLE_KB.filter((e) => `${e.heading} ${e.text}`.toLowerCase().includes(q.toLowerCase()));
+  const r = await fetch(`${API}/api/public/kb${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`);
+  if (!r.ok) throw new Error(`The knowledge base answered ${r.status}.`);
+  return r.json();
+}
+
 const norm = (p) => ({ ...p, section: sectionFor(p.contentType) });
 
 export async function getPosts() {
@@ -61,3 +72,12 @@ export async function getEvents(posts) {
 }
 
 export const fmtDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+// Advisor chatbot for students. The server answers from the knowledge base only (no sign-in needed).
+export async function askAdvisor(messages) {
+  if (USE_MOCK) return 'Sample mode: start the backend and set VITE_USE_MOCK=false to talk to the real advisor.';
+  const r = await fetch(`${API}/api/public/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages }) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.message || `The advisor answered ${r.status}.`);
+  return data.reply;
+}

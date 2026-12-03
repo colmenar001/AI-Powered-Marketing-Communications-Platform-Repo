@@ -10,6 +10,8 @@ import { useAuth } from '../auth';
 import { USE_MOCK, API_URL } from '../api';
 import { brand, fonts } from '../theme';
 
+const ROLE = { FACULTY: 'Faculty', APPROVER: 'Approver', ADMIN: 'Admin' };
+
 const linkSx = {
   fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', fontSize: 19,
   color: brand.gold, textDecoration: 'none', px: 1, py: 0.5, borderBottom: '3px solid transparent', whiteSpace: 'nowrap',
@@ -28,10 +30,15 @@ export default function Layout() {
     ...(user.role === 'FACULTY' ? [
       { to: '/requests', label: 'Home', end: true },
       { to: '/requests/new', label: 'New request' },
+    ] : user.role === 'ADMIN' ? [
+      { to: '/admin', label: 'Templates & departments' },
     ] : [
       { to: '/approvals', label: 'Review queue' },
       { to: '/requests', label: 'All requests', end: true },
     ]),
+    ...(user.role === 'ADMIN' ? [] : [{ to: '/calendar', label: 'Calendar' }]),
+    { to: '/kb', label: 'Knowledge base' },
+    { to: '/advisor', label: 'Ask the advisor' },
     { to: '/tech', label: 'How it works' },
   ];
 
@@ -63,7 +70,7 @@ export default function Layout() {
       <Drawer anchor="right" open={!wide && open} onClose={() => setOpen(false)} PaperProps={{ sx: { width: 300, bgcolor: brand.maroon, color: '#fff', border: 0 } }}>
         <Box sx={{ p: 2.5 }}>
           <Typography sx={{ fontFamily: fonts.heading, color: brand.gold, textTransform: 'uppercase', fontWeight: 700 }}>{user.name}</Typography>
-          <Typography fontSize={13} sx={{ opacity: 0.85 }}>{user.email} · {user.role === 'APPROVER' ? 'Approver' : 'Faculty'}</Typography>
+          <Typography fontSize={13} sx={{ opacity: 0.85 }}>{user.email} · {ROLE[user.role]}</Typography>
         </Box>
         <Divider sx={{ borderColor: 'rgba(255,255,255,.2)' }} />
         <List>
@@ -82,7 +89,7 @@ export default function Layout() {
         <Box sx={{ bgcolor: brand.band, borderBottom: `1px solid ${brand.line}` }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ maxWidth: 1280, mx: 'auto', px: 4, py: 0.75 }}>
             <Typography fontSize={13} color="text.secondary">
-              Signed in as <b>{user.name}</b> · {user.email} · {user.role === 'APPROVER' ? 'Approver' : 'Faculty'}
+              Signed in as <b>{user.name}</b> · {user.email} · {ROLE[user.role]}
             </Typography>
             <Typography sx={{ fontFamily: fonts.mono, fontSize: 12, color: 'text.secondary' }}>
               {USE_MOCK ? 'Sample data mode' : `Live API · ${API_URL}`}

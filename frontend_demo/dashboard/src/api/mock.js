@@ -87,6 +87,19 @@ function runChecks(r) {
   return r;
 }
 
+// ---------- catalog data: same shape as /api/departments, /api/templates and /api/kb ----------
+export const TEMPLATE_NAMES = ['Research Spotlight', 'Event Announcement', 'Achievement', 'New Course', 'Lab Opening', 'Guest Speaker', 'Student Project', 'Deadline Reminder', 'Quote Card', 'Photo Feature'];
+const depts = [{ id: 1, code: 'CIS', name: 'Computer and Information Science' }, { id: 2, code: 'ENG', name: 'Engineering' }, { id: 3, code: 'BUS', name: 'Business' }];
+const templates = TEMPLATE_NAMES.map((name, i) => ({ id: i + 1, name, channel: 'website', width: 1200, height: 630, active: true }));
+let nextKb = 20;
+const kbSample = (id, heading, audience, category) => ({ id, heading, audience, category, department: 'CIS', source: 'sample', text: `SAMPLE ENTRY. Replace with the official ${heading.toLowerCase()} text.` });
+const kbRows = [
+  kbSample(1, 'Course prerequisites', 'student', 'Course prerequisites'), kbSample(2, 'Course schedules', 'student', 'Course schedules'),
+  kbSample(3, 'Financial aid', 'student', 'Financial aid'), kbSample(4, 'Bachelor degree requirements', 'student', 'Bachelor degree requirements'),
+  kbSample(5, 'Admission requirements', 'student', 'Admission requirements'), kbSample(6, 'Promotion requirements', 'faculty', 'Promotion requirements'),
+  kbSample(7, 'University policies', 'faculty', 'University policies'), kbSample(8, 'HR benefits', 'faculty', 'HR benefits'),
+];
+
 // ---------- in-memory store ----------
 let nextId = 21;
 const store = [
@@ -125,8 +138,10 @@ export const mock = {
     await wait(350);
     if (!/^\d{6}$/.test(code)) throw { status: 401, message: 'Enter the 6-digit code from your authenticator app.' };
     const approver = /^approver/i.test(email);
-    return { token: 'demo-token', user: { email, role: approver ? 'APPROVER' : 'FACULTY', name: approver ? 'Department Approver' : 'Dr. Jordan Ellis' } };
+    const admin = /^admin/i.test(email);
+    return { token: 'demo-token', user: { email, role: admin ? 'ADMIN' : approver ? 'APPROVER' : 'FACULTY', name: admin ? 'Studio Admin' : approver ? 'Department Approver' : 'Dr. Jordan Ellis' } };
   },
+  async graphicPng() { throw new Error('The server renders the PNG; start the backend (VITE_USE_MOCK=false).'); },
   async listRequests() {
     await wait(200);
     return store.map(copy).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -143,6 +158,7 @@ export const mock = {
     const r = {
       requestId: nextId++, title: 'Efficient Model Compression for Edge AI', contentType: answers.type, channel: channels[0],
       answers, template, graphicHeadline: headline, owner, status: 'Draft', updatedAt: now(),
+      department: 'CIS', destination: answers.destination === 'My own accounts' ? 'personal' : 'official', siblings: [],
       files: (files?.length ? files : SAMPLE_FILES).map((f) => ({ name: f.name, size: f.size, scan: 'clean' })),
       privacy: { removed: 2, note: '1 student ID and 1 student email were found in the acknowledgments and removed before anything was sent to the AI.' },
       facts: SAMPLE_FACTS(),
@@ -177,7 +193,17 @@ export const mock = {
       { step: 'Brand and accessibility rules', tech: 'Check engine', ms: 12, detail: 'Naming, length, alt text, contrast' },
       { step: 'Save draft version 1', tech: 'PostgreSQL', ms: 11, detail: 'DRAFT, SENTENCE_CHECK, CHECK_RESULT' },
     ];
-    runChecks(r);
+    // One post per audience: the first uses this request, each other audience gets its own copy.
+    const audiences = [].concat(r.answers?.audience || []).slice(0, 3);
+    r.audience = audiences[0] || null;
+    const sibs = audiences.slice(1).map((aud) => {
+      const c = copy(r); c.requestId = nextId++; c.audience = aud; c.answers = { ...r.answers, audience: [aud] }; c.siblings = [];
+      store.push(c); return c;
+    });
+    r.answers = { ...r.answers, audience: audiences.slice(0, 1) };
+    r.siblings = sibs.map((c) => ({ requestId: c.requestId, audience: c.audience, status: c.status }));
+    sibs.forEach((c) => { c.siblings = [r, ...sibs.filter((x) => x !== c)].map((x) => ({ requestId: x.requestId, audience: x.audience, status: x.status })); });
+    runChecks(r); sibs.forEach(runChecks);
     return copy(r);
   },
 
@@ -199,7 +225,9 @@ export const mock = {
     await wait(500);
     const r = find(id);
     if (r.blocked) throw { status: 409, message: 'Fix the red sentence or blocking issue before submitting.' };
-    r.status = 'In review';
+    // Posts for a faculty member's own accounts need no approval; official pages always do.
+    r.status = r.destination === 'personal' ? 'Approved' : 'In review';
+    if (r.destination === 'personal') r.comment = 'For your own accounts: no approval needed.';
     r.updatedAt = now();
     return copy(r);
   },
@@ -234,6 +262,7 @@ export const mock = {
   async publish(id, date) {
     await wait(700);
     const r = find(id);
+    if (r.destination === 'personal') { r.status = 'Posted'; r.publishOn = new Date().toISOString().slice(0, 10); r.updatedAt = now(); return copy(r); }
     const today = new Date().toISOString().slice(0, 10);
     r.publishOn = date;
     r.status = date <= today ? 'Published' : 'Scheduled';
@@ -245,6 +274,33 @@ export const mock = {
     ];
     return copy(r);
   },
+
+  // ---------- departments, templates and knowledge base (in memory) ----------
+  async listDepartments() { await wait(100); return depts.map(copy); },
+  async addDepartment(code, name) {
+    await wait(200);
+    if (!/^[A-Za-z0-9]{2,10}$/.test(code || '')) throw { status: 400, message: 'The department code must be 2 to 10 letters or digits.' };
+    if (depts.some((d) => d.code === code.toUpperCase())) throw { status: 409, message: `A department with the code ${code.toUpperCase()} already exists.` };
+    const d = { id: depts.length + 1, code: code.toUpperCase(), name }; depts.push(d); return copy(d);
+  },
+  async listTemplates(all) { await wait(100); return templates.filter((t) => all || t.active).map(copy); },
+  async addTemplate(t) {
+    await wait(200);
+    if (!t.name?.trim()) throw { status: 400, message: 'Enter a template name (up to 60 characters).' };
+    const n = { id: templates.length + 1, name: t.name.trim(), channel: t.channel || 'website', width: t.width || 1200, height: t.height || 630, active: true }; templates.push(n); return copy(n);
+  },
+  async updateTemplate(id, t) { await wait(150); const x = templates.find((y) => y.id === id); Object.assign(x, t); return copy(x); },
+  async retireTemplate(id) { await wait(150); templates.find((y) => y.id === id).active = false; return { id, active: false }; },
+  async chat() { await wait(600); return 'Sample mode: start the backend and set VITE_USE_MOCK=false to talk to the real advisor.'; },
+  async listKb({ q, audience } = {}) {
+    await wait(150);
+    const words = (q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    return kbRows.filter((e) => (!audience || audience === 'all' || e.audience === 'all' || e.audience === audience)
+      && words.every((w) => `${e.heading} ${e.text} ${e.category}`.toLowerCase().includes(w))).map(copy);
+  },
+  async addKb(e) { await wait(200); const n = { id: nextKb++, department: 'CIS', source: 'admin', ...e }; kbRows.push(n); return copy(n); },
+  async updateKb(id, e) { await wait(200); const x = kbRows.find((y) => y.id === id); Object.assign(x, e); return copy(x); },
+  async deleteKb(id) { await wait(150); kbRows.splice(kbRows.findIndex((y) => y.id === id), 1); return { id, deleted: true }; },
 
   async health() { await wait(250); return { api: 'UP', database: 'UP', claude: 'UP', mode: 'mock' }; },
 };

@@ -5,71 +5,55 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFShape;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads text from DOCX, PPTX and TXT without extra libraries (DOCX and PPTX are zip files of XML).
+ * Reads text from DOCX and PPTX with Apache POI, and from TXT directly.
  * Returns "pages" like PdfReader does: one per slide for PPTX, one per ~3000 characters otherwise.
- * Entries are read with a size cap so a zip bomb cannot exhaust memory.
+ * POI's zip-bomb guard is tightened so a hostile file cannot exhaust memory.
  */
 @Component
 public class OfficeTextReader {
-    private static final int MAX_ENTRY_BYTES = 30 * 1024 * 1024;
-    private static final Pattern SLIDE = Pattern.compile("ppt/slides/slide(\\d+)\\.xml");
+    static {
+        ZipSecureFile.setMinInflateRatio(0.01);
+        ZipSecureFile.setMaxEntrySize(30L * 1024 * 1024);
+    }
 
     public List<String> readDocx(byte[] bytes) {
-        String xml = entries(bytes, "word/document.xml").stream().findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("This file could not be read as a DOCX."));
-        xml = xml.replaceAll("</w:p>", "\n").replaceAll("<w:tab/>", " ").replaceAll("<w:br/>", "\n");
-        return chunk(unescape(xml.replaceAll("<[^>]+>", "")));
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(bytes))) {
+            StringBuilder sb = new StringBuilder();
+            for (XWPFParagraph p : doc.getParagraphs()) sb.append(p.getText()).append('\n');
+            return chunk(sb.toString());
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalArgumentException("This file could not be read as a DOCX.", e);
+        }
     }
 
     public List<String> readPptx(byte[] bytes) {
-        List<String> slides = new ArrayList<>();
-        var found = new java.util.TreeMap<Integer, String>();
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-            ZipEntry e;
-            while ((e = zip.getNextEntry()) != null) {
-                var m = SLIDE.matcher(e.getName());
-                if (m.matches()) found.put(Integer.parseInt(m.group(1)), readCapped(zip));
+        try (XMLSlideShow show = new XMLSlideShow(new ByteArrayInputStream(bytes))) {
+            List<String> slides = new ArrayList<>();
+            for (XSLFSlide slide : show.getSlides()) {
+                StringBuilder sb = new StringBuilder();
+                for (XSLFShape shape : slide.getShapes())
+                    if (shape instanceof XSLFTextShape t) sb.append(t.getText()).append('\n');
+                slides.add(sb.toString().replaceAll("[ \\t]+", " ").trim());
             }
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("This file could not be read as a PPTX.", ex);
+            if (slides.isEmpty()) throw new IllegalArgumentException("This file has no slides.");
+            return slides;
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalArgumentException("This file could not be read as a PPTX.", e);
         }
-        if (found.isEmpty()) throw new IllegalArgumentException("This file could not be read as a PPTX.");
-        for (String xml : found.values()) {
-            String t = xml.replaceAll("</a:p>", "\n").replaceAll("<[^>]+>", "");
-            slides.add(unescape(t).replaceAll("[ \\t]+", " ").trim());
-        }
-        return slides;
     }
 
     public List<String> readTxt(byte[] bytes) {
         return chunk(new String(bytes, StandardCharsets.UTF_8));
-    }
-
-    private List<String> entries(byte[] bytes, String name) {
-        List<String> out = new ArrayList<>();
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-            ZipEntry e;
-            while ((e = zip.getNextEntry()) != null) if (e.getName().equals(name)) out.add(readCapped(zip));
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("This file could not be read.", ex);
-        }
-        return out;
-    }
-
-    private static String readCapped(ZipInputStream zip) throws IOException {
-        byte[] buf = zip.readNBytes(MAX_ENTRY_BYTES + 1);
-        if (buf.length > MAX_ENTRY_BYTES) throw new IllegalArgumentException("This file is too large once unpacked.");
-        return new String(buf, StandardCharsets.UTF_8);
-    }
-
-    private static String unescape(String s) {
-        return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
     }
 
     static List<String> chunk(String text) {

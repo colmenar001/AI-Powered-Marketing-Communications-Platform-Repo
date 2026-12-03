@@ -7,22 +7,30 @@
     "dev": "vite",
     "build": "vite build",
     "build:preview": "vite build --mode preview",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "@emotion/react": "11.13.3",
     "@emotion/styled": "11.13.0",
+    "@fullcalendar/core": "6.1.15",
+    "@fullcalendar/daygrid": "6.1.15",
+    "@fullcalendar/react": "6.1.15",
     "@mui/icons-material": "5.16.7",
     "@mui/material": "5.16.7",
     "axios": "^1.21.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-router-dom": "^6.30.6"
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "6.6.3",
+    "@testing-library/react": "14.3.1",
     "@vitejs/plugin-react": "4.3.2",
+    "jsdom": "25.0.1",
     "vite": "5.4.21",
-    "vite-plugin-singlefile": "2.0.2"
+    "vite-plugin-singlefile": "2.0.2",
+    "vitest": "2.1.8"
   },
   "overrides": {
     "esbuild": "0.25.12",

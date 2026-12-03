@@ -1,6 +1,8 @@
 package edu.gannon.cis.studio.publicapi;
 
 import edu.gannon.cis.studio.common.ApiException;
+import edu.gannon.cis.studio.graphics.GraphicController;
+import org.springframework.beans.factory.annotation.Value;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -11,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -21,7 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/public")
 public class PublicNewsController {
     private static final String PUBLISHED = """
-        SELECT r.id, r.content_type, r.template, r.graphic_headline, r.publish_on,
+        SELECT r.id, r.content_type, r.template, r.graphic_headline, r.publish_on, r.audience,
+               (SELECT name FROM graphic_template WHERE id = r.template) AS template_name,
+               (SELECT code FROM department WHERE id = r.department_id) AS department_code,
                d.headline, d.summary, d.body, d.cta, d.alt_text
         FROM content_request r
         JOIN draft d ON d.request_id = r.id AND d.version = (SELECT max(version) FROM draft WHERE request_id = r.id)
@@ -30,11 +35,47 @@ public class PublicNewsController {
 
     private final JdbcTemplate db;
 
-    public PublicNewsController(JdbcTemplate db) { this.db = db; }
+    private final GraphicController graphics;
+    private final String publicUrl;
 
+    public PublicNewsController(JdbcTemplate db, GraphicController graphics,
+                                @Value("${studio.public-url:http://localhost:5174}") String publicUrl) {
+        this.db = db; this.graphics = graphics; this.publicUrl = publicUrl;
+    }
+
+    /** RSS 2.0 feed of published posts, for readers and feed apps. Same rule as the news list: approved and date reached. */
+    @GetMapping(value = "/rss.xml", produces = "application/rss+xml;charset=UTF-8")
+    public String rss(@RequestParam(required = false) String department) {
+        StringBuilder x = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel>\n");
+        x.append("<title>CIS News - Gannon University</title><link>").append(esc(publicUrl)).append("</link>")
+         .append("<description>News, research, events and student projects from Computer and Information Science.</description><language>en-us</language>\n");
+        for (Map<String, Object> p : news(department)) {
+            x.append("<item><title>").append(esc((String) p.get("headline"))).append("</title><link>")
+             .append(esc(publicUrl + "/news/" + p.get("slug"))).append("</link><guid isPermaLink=\"false\">cis-news-").append(p.get("id")).append("</guid>")
+             .append("<pubDate>").append(java.time.LocalDate.parse((String) p.get("publishedOn")).atStartOfDay(java.time.ZoneOffset.UTC)
+                 .format(DateTimeFormatter.RFC_1123_DATE_TIME)).append("</pubDate><description>")
+             .append(esc((String) p.get("summary"))).append("</description></item>\n");
+        }
+        return x.append("</channel></rss>").toString();
+    }
+
+    @GetMapping("/news/{slug}/graphic.png")
+    public org.springframework.http.ResponseEntity<byte[]> graphic(@PathVariable String slug) throws Exception {
+        Map<String, Object> p = one(slug);   // 404 unless the post is published
+        return GraphicController.png(graphics.render(((Number) p.get("id")).longValue()), "news-" + p.get("id") + ".png");
+    }
+
+    private static String esc(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    /** Optional ?department=CIS shows one department's news. Without it, every department's published posts are returned. */
     @GetMapping("/news")
-    public List<Map<String, Object>> news() {
-        return db.queryForList(PUBLISHED + " ORDER BY r.publish_on DESC, r.id DESC").stream().map(this::post).toList();
+    public List<Map<String, Object>> news(@RequestParam(required = false) String department) {
+        if (department == null || department.isBlank())
+            return db.queryForList(PUBLISHED + " ORDER BY r.publish_on DESC, r.id DESC").stream().map(this::post).toList();
+        return db.queryForList(PUBLISHED + " AND r.department_id = (SELECT id FROM department WHERE code = ?) ORDER BY r.publish_on DESC, r.id DESC",
+            department.trim().toUpperCase(Locale.ROOT)).stream().map(this::post).toList();
     }
 
     @GetMapping("/news/{slug}")
@@ -54,6 +95,9 @@ public class PublicNewsController {
         p.put("slug", id + "-" + headline.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", ""));
         p.put("contentType", r.get("content_type"));
         p.put("template", r.get("template"));
+        p.put("templateName", r.get("template_name"));
+        p.put("department", r.get("department_code"));
+        p.put("audience", r.get("audience"));
         p.put("graphicHeadline", r.get("graphic_headline"));
         p.put("publishedOn", r.get("publish_on").toString());
         p.put("headline", headline);

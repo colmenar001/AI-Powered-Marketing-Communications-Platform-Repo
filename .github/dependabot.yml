@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /backend_demo/backend
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /frontend_demo/dashboard
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /frontend_demo/news-site
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

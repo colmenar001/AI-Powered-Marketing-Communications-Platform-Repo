@@ -7,6 +7,10 @@ import NewRequest from './pages/NewRequest';
 import Request from './pages/Request';
 import Approvals from './pages/Approvals';
 import TechStack from './pages/TechStack';
+import KnowledgeBase from './pages/KnowledgeBase';
+import Admin from './pages/Admin';
+import Advisor from './pages/Advisor';
+import Calendar from './pages/Calendar';
 
 function Protected({ children, role }) {
   const { user } = useAuth();
@@ -21,11 +25,15 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<Protected><Layout /></Protected>}>
-        <Route index element={<Navigate to={user?.role === 'APPROVER' ? '/approvals' : '/requests'} replace />} />
+        <Route index element={<Navigate to={user?.role === 'ADMIN' ? '/admin' : user?.role === 'APPROVER' ? '/approvals' : '/requests'} replace />} />
         <Route path="/requests" element={<Home />} />
         <Route path="/requests/new" element={<NewRequest />} />
         <Route path="/requests/:id" element={<Request />} />
         <Route path="/approvals" element={<Protected role="APPROVER"><Approvals /></Protected>} />
+        <Route path="/calendar" element={<Calendar />} />
+        <Route path="/advisor" element={<Advisor />} />
+        <Route path="/kb" element={<KnowledgeBase />} />
+        <Route path="/admin" element={<Protected role="ADMIN"><Admin /></Protected>} />
         <Route path="/tech" element={<TechStack />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

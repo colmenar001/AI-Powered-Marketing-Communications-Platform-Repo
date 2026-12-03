@@ -32,14 +32,17 @@ public class FactChecker {
 
     public FactChecker(Redactor redactor) { this.redactor = redactor; }
 
-    /** Split into sentences without breaking on "Dr." or on dots inside links and numbers. */
+    /** Split into sentences (java.text.BreakIterator) without breaking on "Dr." or on dots inside links and numbers. */
     public static List<String> sentences(String text) {
         String t = (text == null ? "" : text)
             .replaceAll("\\b(Dr|Mr|Ms|Mrs|Prof|St)\\.", "$1․")
             .replaceAll("\\.(?=\\S)", "․");
+        // Java's built-in BreakIterator finds the sentence ends; the dots protected above never count as ends.
         List<String> out = new ArrayList<>();
-        for (String s : t.split("(?<=[.!?])\\s+")) {
-            String r = s.replace('․', '.').trim();
+        java.text.BreakIterator it = java.text.BreakIterator.getSentenceInstance(java.util.Locale.US);
+        it.setText(t);
+        for (int start = it.first(), end = it.next(); end != java.text.BreakIterator.DONE; start = end, end = it.next()) {
+            String r = t.substring(start, end).replace('․', '.').trim();
             if (!r.isEmpty()) out.add(r);
         }
         return out;

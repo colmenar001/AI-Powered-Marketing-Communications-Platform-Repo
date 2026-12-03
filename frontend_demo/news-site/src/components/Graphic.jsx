@@ -4,7 +4,7 @@ const TEMPLATES = ['Research Spotlight', 'Event Announcement', 'Achievement', 'N
 export default function Graphic({ post }) {
   return (
     <div className="graphic" role="img" aria-label={post.altText || post.headline}>
-      <span className="k">{TEMPLATES[post.template ?? 0]}</span>
+      <span className="k">{post.templateName || TEMPLATES[post.template ?? 0]}</span>
       <span className="h">{post.graphicHeadline || post.headline}</span>
       <span className="p" />
       <span className="b">Gannon University · Computer and Information Science</span>

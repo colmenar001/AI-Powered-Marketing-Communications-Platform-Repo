@@ -24,12 +24,25 @@ const live = {
     (files || []).forEach((f) => data.append('files', f));
     return unwrap(client.post('/api/requests', data));
   },
+  graphicPng: (id) => client.get(`/api/requests/${id}/graphic.png`, { responseType: 'blob' }).then((r) => r.data),
   generate: (id, facts) => unwrap(client.post(`/api/requests/${id}/generate`, { facts })),
   saveDraft: (id, article) => unwrap(client.put(`/api/requests/${id}/draft`, article)),
   submit: (id) => unwrap(client.post(`/api/requests/${id}/submit`)),
   approve: (id, _role, comment) => unwrap(client.post(`/api/requests/${id}/approve`, { comment })),
   sendBack: (id, comment) => unwrap(client.post(`/api/requests/${id}/send-back`, { comment })),
   publish: (id, date) => unwrap(client.post(`/api/requests/${id}/publish`, { date })),
+  // Admin-maintained data: departments, graphic templates, knowledge base.
+  listDepartments: () => unwrap(client.get('/api/departments')),
+  addDepartment: (code, name) => unwrap(client.post('/api/departments', { code, name })),
+  listTemplates: (all = false) => unwrap(client.get('/api/templates', { params: { all } })),
+  addTemplate: (t) => unwrap(client.post('/api/templates', t)),
+  updateTemplate: (id, t) => unwrap(client.put(`/api/templates/${id}`, t)),
+  retireTemplate: (id) => unwrap(client.delete(`/api/templates/${id}`)),
+  listKb: ({ q, audience } = {}) => unwrap(client.get('/api/kb', { params: { q: q || undefined, audience: audience || undefined } })),
+  addKb: (e) => unwrap(client.post('/api/kb', e)),
+  updateKb: (id, e) => unwrap(client.put(`/api/kb/${id}`, e)),
+  deleteKb: (id) => unwrap(client.delete(`/api/kb/${id}`)),
+  chat: (messages) => unwrap(client.post('/api/chat', { messages })).then((r) => r.reply),
   health: () => unwrap(client.get('/actuator/health')).then((h) => ({ api: h.status, database: h.components?.db?.status || 'UNKNOWN', claude: 'UNKNOWN', mode: 'live' })),
 };
 

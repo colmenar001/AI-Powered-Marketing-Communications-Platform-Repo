@@ -11,9 +11,20 @@ spring:
     password: ${DB_PASSWORD:cis_studio}
   flyway.enabled: true
   servlet.multipart:
+    file-size-threshold: 25MB   # uploads stay in memory (scanned and screened before anything is saved to disk)
     max-file-size: 20MB
     max-request-size: 45MB
 
+  mail:
+    # Gannon email (SMTP) in production. For the demo, run Mailpit (brew install mailpit; mailpit) and read mail at http://localhost:8025
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties.mail.smtp.connectiontimeout: 3000
+    properties.mail.smtp.timeout: 5000
+
+management.health.mail.enabled: false   # a mail outage must not mark the whole API as down
 management.endpoints.web.exposure.include: health
 management.endpoint.health.show-details: always
 
@@ -28,6 +39,14 @@ claude:
 
 studio:
   upload-dir: ${UPLOAD_DIR:uploads}
+  public-url: ${PUBLIC_URL:http://localhost:5174}
+  mail.from: ${MAIL_FROM:cis-studio@gannon.edu}
+  # ClamAV (clamd) scans every upload. required=true refuses uploads when clamd is not running.
+  clamav:
+    enabled: ${CLAMAV_ENABLED:true}
+    host: ${CLAMAV_HOST:localhost}
+    port: ${CLAMAV_PORT:3310}
+    required: ${CLAMAV_REQUIRED:false}
   cors-origins: http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174
   # Demo accounts created on first start. Change the passwords before anyone else uses this.
   users:
@@ -39,6 +58,12 @@ studio:
       name: Department Approver
       role: APPROVER
       password: ${APPROVER_PASSWORD:ChangeMe-Approver1}
+    # Admin: manages graphic templates, departments and the knowledge base (no access to approving or posting).
+    - email: admin@gannon.edu
+      name: Studio Admin
+      role: ADMIN
+      password: ${ADMIN_PASSWORD:ChangeMe-Admin1}
+      department: CIS
 
 logging:
   pattern.console: "%d{HH:mm:ss} %-5level [%logger{20}] %msg%n"

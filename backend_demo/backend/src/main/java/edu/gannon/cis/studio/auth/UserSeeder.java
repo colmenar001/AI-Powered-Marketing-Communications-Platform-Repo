@@ -34,8 +34,10 @@ public class UserSeeder implements CommandLineRunner {
             String secret;
             if (n == 0) {
                 secret = new DefaultSecretGenerator().generate();
-                db.update("INSERT INTO app_user (email, name, role, password_hash, totp_secret) VALUES (?, ?, ?, ?, ?)",
-                        u.email(), u.name(), u.role(), encoder.encode(u.password()), secret);
+                // department is a code such as CIS; users without one belong to CIS (department 1)
+                db.update("INSERT INTO app_user (email, name, role, password_hash, totp_secret, department_id) VALUES (?, ?, ?, ?, ?, " +
+                        "coalesce((SELECT id FROM department WHERE code = ?), 1))",
+                        u.email(), u.name(), u.role(), encoder.encode(u.password()), secret, u.department());
                 log.info("[Seed] Created {} ({})", u.email(), u.role());
             } else {
                 secret = db.queryForObject("SELECT totp_secret FROM app_user WHERE email = ?", String.class, u.email());

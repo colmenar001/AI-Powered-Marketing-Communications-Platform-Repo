@@ -20,6 +20,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  * Every request is checked here before it reaches any controller.
  * Public: sign-in, the CIS News read-only API, health, Swagger. Everything else needs a token.
  * Approve and send-back need the APPROVER role, so a faculty account gets 403.
+ * Departments, templates and knowledge base changes need the ADMIN role.
  */
 @Configuration
 public class SecurityConfig {
@@ -33,6 +34,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**", "/api/public/**", "/actuator/health/**",
                         "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/requests/*/approve", "/api/requests/*/send-back").hasRole("APPROVER")
+                // Departments, graphic templates and the knowledge base can only be changed by an Admin.
+                .requestMatchers(HttpMethod.POST, "/api/departments", "/api/templates", "/api/kb").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/templates/*", "/api/kb/*").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/templates/*", "/api/kb/*").hasRole("ADMIN")
                 .anyRequest().authenticated())
             .exceptionHandling(e -> e
                 .authenticationEntryPoint((req, res, ex) -> {

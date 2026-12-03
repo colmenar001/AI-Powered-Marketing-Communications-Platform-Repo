@@ -24,8 +24,9 @@ const CHANNELS = [
 ];
 
 const QUESTIONS = [
-  { key: 'type', label: 'What are you promoting?', opts: ['Research paper', 'Event or talk', 'Achievement', 'New course', 'Lab or research opening', 'Student project'] },
-  { key: 'audience', label: 'Who is the audience? (pick any)', opts: ['Current students', 'Prospective students', 'Faculty and staff', 'Industry and alumni', 'Parents'], multi: true },
+  { key: 'type', label: 'What are you promoting?', opts: ['Research paper', 'Event or talk', 'Industry talk', 'Achievement', 'Course or major', 'Senior design project', 'Industry-sponsored project', 'AI-related project', 'Lab or research opening', 'Student project'] },
+  { key: 'audience', label: 'Who is each post for? (pick up to 3, you get one tailored post per audience)', opts: ['College students', 'High school students', 'Faculty and staff', 'Industry and alumni', 'Parents'], multi: true, max: 3 },
+  { key: 'destination', label: 'Where will this be posted?', opts: ['Official pages', 'My own accounts'], hint: 'Official department and college pages need approval. Posts for your own social media accounts do not.' },
   { key: 'goal', label: 'What should this post achieve?', opts: ['Share a finding', 'Get registrations', 'Celebrate', 'Recruit students', 'Raise awareness'] },
   { key: 'tone', label: 'Tone', opts: ['Professional', 'Celebratory', 'Friendly', 'Inviting'] },
   { key: 'media', label: 'Do you want a header image with this post?', opts: ['Yes', 'No'] },
@@ -34,7 +35,7 @@ const QUESTIONS = [
 const CREATING = [
   'Searching the CIS knowledge base (faculty profile, program page, past posts)',
   'Checking for similar posts in the last 90 days',
-  'Writing your Website article within Gannon guidelines (Claude API)',
+  'Writing one Website article per audience within Gannon guidelines (Claude API)',
   'Filling your template headline and photo crop',
   'Fact-checking every sentence against your paper',
   'Checking brand, length and accessibility rules',
@@ -58,8 +59,9 @@ export default function NewRequest() {
   const navigate = useNavigate();
   const fileRef = useRef(null);
   const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState({ type: state?.type || 'Research paper', audience: ['Industry and alumni'], goal: 'Share a finding', tone: 'Professional', media: 'Yes' });
-  const [template, setTemplate] = useState(0);
+  const [answers, setAnswers] = useState({ type: state?.type || 'Research paper', audience: ['Industry and alumni'], destination: 'Official pages', goal: 'Share a finding', tone: 'Professional', media: 'Yes', focus: '' });
+  const [templates, setTemplates] = useState(TEMPLATES.map((name, i) => ({ id: i + 1, name })));
+  const [template, setTemplate] = useState(1);   // a template id from the server
   const [headline, setHeadline] = useState('Smaller AI models, smarter edge devices');
   const [photo, setPhoto] = useState(false);
   const [files, setFiles] = useState([]);
@@ -69,9 +71,17 @@ export default function NewRequest() {
   const [done, setDone] = useState(0);
   const [error, setError] = useState('');
 
+  // Templates are managed by the Admin, so the picker shows whatever the server says is active.
+  useEffect(() => { api.listTemplates().then((t) => { const w = t.filter((x) => x.channel === 'website'); if (w.length) { setTemplates(w); setTemplate(w[0].id); } }).catch(() => {}); }, []);
+
   const go = (n) => { setError(''); setStep(n); window.scrollTo({ top: 0 }); };
 
-  const toggle = (q, v) => setAnswers((a) => ({ ...a, [q.key]: q.multi ? (a[q.key].includes(v) ? a[q.key].filter((x) => x !== v) : [...a[q.key], v]) : v }));
+  const toggle = (q, v) => setAnswers((a) => {
+    if (!q.multi) return { ...a, [q.key]: v };
+    const on = a[q.key].includes(v);
+    if (!on && q.max && a[q.key].length >= q.max) return a;   // at most 3 audiences, each one is a separate post
+    return { ...a, [q.key]: on ? a[q.key].filter((x) => x !== v) : [...a[q.key], v] };
+  });
 
   const addFiles = (list) => {
     const ok = [...list].filter((f) => /\.(pdf|docx|pptx|txt|jpe?g|png)$/i.test(f.name) && f.size <= 20 * 1024 * 1024);
@@ -137,6 +147,7 @@ export default function NewRequest() {
             {QUESTIONS.map((q) => (
               <Box key={q.key}>
                 <Typography fontWeight={700} sx={{ mb: 1 }}>{q.label}</Typography>
+                {q.hint && <Typography fontSize={13} color="text.secondary" sx={{ mb: 1, mt: -0.5 }}>{q.hint}</Typography>}
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                   {q.opts.map((o) => {
                     const on = q.multi ? answers[q.key].includes(o) : answers[q.key] === o;
@@ -150,25 +161,27 @@ export default function NewRequest() {
                 </Stack>
               </Box>
             ))}
+            <TextField id="focus" label="Optional: which item is this post about?" placeholder="For example: Team Falcon's parking app" value={answers.focus} onChange={(e) => setAnswers((a) => ({ ...a, focus: e.target.value.slice(0, 200) }))}
+              helperText="Use this when your source lists several projects or items. One request covers one item." fullWidth />
           </Stack>
-          <Nav onBack={() => go(0)} onNext={() => go(answers.media === 'Yes' ? 2 : 3)} />
+          <Nav onBack={() => go(0)} onNext={() => go(answers.media === 'Yes' ? 2 : 3)} disabled={answers.audience.length === 0} hint={answers.audience.length === 0 ? 'Pick at least one audience' : ''} />
         </Paper>
       )}
 
       {step === 2 && (
         <Paper sx={{ p: { xs: 2.5, md: 3.5 } }}>
-          <PageHeader title="Choose and edit a" accent="Template" subtitle="All 10 templates come from Gannon Marketing. You can change the photo and headline; the logo bar, colors and fonts are locked." />
+          <PageHeader title="Choose and edit a" accent="Template" subtitle="The templates come from Gannon Marketing and are kept up to date by the Admin. You can change the photo and headline; the logo bar, colors and fonts are locked." />
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 1.25, mb: 3 }}>
-            {TEMPLATES.map((t, i) => (
-              <Box key={t} component="button" type="button" aria-pressed={template === i} onClick={() => setTemplate(i)}
-                sx={{ p: 0.75, border: `2px solid ${template === i ? brand.maroon : brand.line}`, bgcolor: '#fff', cursor: 'pointer', display: 'grid', gap: 0.5, font: 'inherit', fontSize: 11.5, textAlign: 'center', '&:focus-visible': { outline: `2px solid ${brand.maroon}`, outlineOffset: 2 } }}>
-                <TemplateThumb index={i} />{t}
+            {templates.map((t, i) => (
+              <Box key={t.id} component="button" type="button" aria-pressed={template === t.id} onClick={() => setTemplate(t.id)}
+                sx={{ p: 0.75, border: `2px solid ${template === t.id ? brand.maroon : brand.line}`, bgcolor: '#fff', cursor: 'pointer', display: 'grid', gap: 0.5, font: 'inherit', fontSize: 11.5, textAlign: 'center', '&:focus-visible': { outline: `2px solid ${brand.maroon}`, outlineOffset: 2 } }}>
+                <TemplateThumb index={i} />{t.name}
               </Box>
             ))}
           </Box>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1.4fr) minmax(0,1fr)' }, gap: 3 }}>
             <Box sx={{ minWidth: 0 }}>
-              <TemplateCanvas template={template} headline={headline} photo={photo} />
+              <TemplateCanvas name={templates.find((t) => t.id === template)?.name} headline={headline} photo={photo} />
               <Typography fontSize={12} color="text.secondary" sx={{ mt: 1 }}>Website header size · 1200 × 630 px · Logo bar, colors and fonts locked</Typography>
             </Box>
             <Stack spacing={2}>

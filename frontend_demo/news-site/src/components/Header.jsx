@@ -22,6 +22,9 @@ export default function Header() {
         </Link>
         <nav className="nav" aria-label="Sections">
           {SECTIONS.map((s) => <NavLink key={s.slug} to={`/${s.slug}`}>{s.label}</NavLink>)}
+          <NavLink to="/knowledge-base">Knowledge Base</NavLink>
+          <NavLink to="/advisor">Ask the Advisor</NavLink>
+          <a href={`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/api/public/rss.xml`} type="application/rss+xml">RSS</a>
         </nav>
         <button className="menu-btn" type="button" aria-expanded={open} aria-controls="mobile-nav" onClick={() => setOpen(!open)}>
           <span aria-hidden="true" />Menu
@@ -30,6 +33,8 @@ export default function Header() {
       {open && (
         <nav id="mobile-nav" className="mobile-nav" aria-label="Sections">
           {SECTIONS.map((s) => <NavLink key={s.slug} to={`/${s.slug}`} onClick={() => setOpen(false)}>{s.label}</NavLink>)}
+          <NavLink to="/knowledge-base" onClick={() => setOpen(false)}>Knowledge Base</NavLink>
+          <NavLink to="/advisor" onClick={() => setOpen(false)}>Ask the Advisor</NavLink>
         </nav>
       )}
     </header>

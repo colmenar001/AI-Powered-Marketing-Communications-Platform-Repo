@@ -1,116 +1,113 @@
 package edu.gannon.cis.studio.ai;
 
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.anthropic.errors.AnthropicException;
+import com.anthropic.errors.AnthropicServiceException;
+import com.anthropic.models.messages.ContentBlock;
+import com.anthropic.models.messages.Message;
+import com.anthropic.models.messages.MessageCreateParams;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.gannon.cis.studio.common.ApiException;
 import edu.gannon.cis.studio.config.ClaudeProperties;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
 
 /**
- * Calls the Claude API (Messages API) over HTTPS. Only this class talks to Claude,
+ * Calls the Claude API with the official Anthropic Java SDK. Only this class talks to Claude,
  * and only the server calls it: the API key never reaches a browser.
  * Every call asks for JSON, and our code checks the JSON before using it.
+ * The SDK retries rate-limit (429), overloaded (529) and temporary server errors by itself.
  */
 @Component
 public class ClaudeClient {
     public record Reply(JsonNode json, int outputTokens) {}
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeClient.class);
-    /** Rate limited (429), overloaded (529) or a temporary server error: worth retrying a couple of times. */
-    private static final Set<Integer> RETRYABLE = Set.of(429, 500, 502, 503, 504, 529);
     private static final int MAX_RETRIES = 2;
-    private static final long MAX_WAIT_MS = 10_000; // keeps the whole call well under the dashboard's 60 s timeout
 
     private final ClaudeProperties props;
     private final ObjectMapper mapper;
-    private final RestClient http;
+    private final String baseUrl;
+    private volatile AnthropicClient sdk;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public ClaudeClient(ClaudeProperties props, ObjectMapper mapper) {
+        this(props, mapper, "");
+    }
+
+    /** baseUrl is empty in production (api.anthropic.com); tests point it at a local fake server. */
+    public ClaudeClient(ClaudeProperties props, ObjectMapper mapper, String baseUrl) {
         this.props = props;
         this.mapper = mapper;
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(10_000);
-        factory.setReadTimeout(90_000);
-        this.http = RestClient.builder().baseUrl("https://api.anthropic.com").requestFactory(factory).build();
+        this.baseUrl = baseUrl;
     }
 
     public String model() { return props.model(); }
 
     public Reply askForJson(String system, String user) {
-        if (props.apiKey() == null || props.apiKey().isBlank())
-            throw new ApiException(503, "The Claude API key is not set. Set ANTHROPIC_API_KEY and restart the server.");
-        Map<String, Object> body = Map.of(
-            "model", props.model(),
-            "max_tokens", props.maxTokens(),
-            "system", system,
-            "messages", List.of(Map.of("role", "user", "content", user)));
-        // Traffic log for demos: what we send to Claude. The API key is never logged.
-        log.info("[Claude API] -> POST /v1/messages model={} chars_sent={}", props.model(), system.length() + user.length());
-        log.debug("[Claude API] -> system: {}", system);
-        log.debug("[Claude API] -> user: {}", user);
-        long startedAt = System.currentTimeMillis();
-        JsonNode res;
-        for (int attempt = 0; ; attempt++) {
-            try {
-                res = http.post().uri("/v1/messages")
-                    .header("x-api-key", props.apiKey())
-                    .header("anthropic-version", "2023-06-01")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(JsonNode.class);
-                break;
-            } catch (RestClientResponseException e) {
-                int status = e.getStatusCode().value();
-                boolean busy = status == 429 || status == 529;
-                if (!RETRYABLE.contains(status) || attempt == MAX_RETRIES) {
-                    if (busy) throw new ApiException(503, "The Claude API is busy right now. Wait a minute and try again.");
-                    throw new ApiException(502, "The Claude API answered " + status + ": " + e.getResponseBodyAsString());
+        Raw raw = send(system, List.of(Map.of("role", "user", "content", user)), props.maxTokens());
+        return new Reply(parseJson(raw.text()), raw.outputTokens());
+    }
+
+    /** A plain-text answer to a conversation. Each message is a map with "role" (user or assistant) and "content". */
+    public String chat(String system, List<Map<String, String>> messages, int maxTokens) {
+        return send(system, List.copyOf(messages), maxTokens).text().trim();
+    }
+
+    /** Built on first use, so the server starts even when no API key is set yet. */
+    private AnthropicClient sdk() {
+        if (sdk == null) {
+            synchronized (this) {
+                // The key is sent as the x-api-key header the Messages API expects (the SDK then adds no Bearer header).
+                if (sdk == null) {
+                    var b = AnthropicOkHttpClient.builder().putHeader("X-Api-Key", props.apiKey()).timeout(Duration.ofSeconds(90)).maxRetries(MAX_RETRIES);
+                    if (!baseUrl.isBlank()) b.baseUrl(baseUrl);
+                    sdk = b.build();
                 }
-                long waitMs = retryDelayMs(e.getResponseHeaders() == null ? null : e.getResponseHeaders().getFirst("retry-after"), attempt);
-                log.warn("[Claude API] answered {}, retrying in {} ms (retry {} of {})", status, waitMs, attempt + 1, MAX_RETRIES);
-                sleep(waitMs);
-            } catch (RestClientException e) {
-                throw new ApiException(502, "Could not reach the Claude API: " + e.getMessage());
             }
         }
+        return sdk;
+    }
+
+    private record Raw(String text, int outputTokens) {}
+
+    private Raw send(String system, List<Map<String, String>> messages, int maxTokens) {
+        if (props.apiKey() == null || props.apiKey().isBlank())
+            throw new ApiException(503, "The Claude API key is not set. Set ANTHROPIC_API_KEY and restart the server.");
+        MessageCreateParams.Builder params = MessageCreateParams.builder().model(props.model()).maxTokens(maxTokens).system(system);
+        for (Map<String, String> m : messages) {
+            if ("assistant".equals(m.get("role"))) params.addAssistantMessage(m.get("content"));
+            else params.addUserMessage(m.get("content"));
+        }
+        // Traffic log for demos: what we send to Claude. The API key is never logged.
+        log.info("[Claude API] -> POST /v1/messages (Anthropic Java SDK) model={} chars_sent={}", props.model(),
+            system.length() + messages.stream().mapToInt(m -> m.get("content").length()).sum());
+        log.debug("[Claude API] -> system: {}", system);
+        log.debug("[Claude API] -> messages: {}", messages);
+        long startedAt = System.currentTimeMillis();
+        Message res;
+        try {
+            res = sdk().messages().create(params.build());
+        } catch (AnthropicServiceException e) {
+            int status = e.statusCode();
+            if (status == 429 || status == 529) throw new ApiException(503, "The Claude API is busy right now. Wait a minute and try again.");
+            throw new ApiException(502, "The Claude API answered " + status + ": " + e.getMessage());
+        } catch (AnthropicException e) {
+            throw new ApiException(502, "Could not reach the Claude API: " + e.getMessage());
+        }
         StringBuilder text = new StringBuilder();
-        for (JsonNode block : res.path("content")) if ("text".equals(block.path("type").asText())) text.append(block.path("text").asText());
-        int outTokens = res.path("usage").path("output_tokens").asInt();
+        for (ContentBlock block : res.content()) block.text().ifPresent(t -> text.append(t.text()));
+        int outTokens = (int) res.usage().outputTokens();
         log.info("[Claude API] <- 200 in {} ms, input_tokens={} output_tokens={}",
-            System.currentTimeMillis() - startedAt, res.path("usage").path("input_tokens").asInt(), outTokens);
+            System.currentTimeMillis() - startedAt, res.usage().inputTokens(), outTokens);
         log.debug("[Claude API] <- reply: {}", text);
-        return new Reply(parseJson(text.toString()), outTokens);
-    }
-
-    /** Waits as long as the API's retry-after header says (capped), or 1 s, 2 s, ... when there is none. */
-    private static long retryDelayMs(String retryAfter, int attempt) {
-        long fallback = 1000L << attempt;
-        if (retryAfter == null) return fallback;
-        try {
-            return Math.min(MAX_WAIT_MS, Math.max(0, (long) (Double.parseDouble(retryAfter.trim()) * 1000)));
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(503, "The request was cancelled while waiting for the Claude API.");
-        }
+        return new Raw(text.toString(), outTokens);
     }
 
     /** Claude is told to answer with JSON only; this also tolerates ```json fences around it. */

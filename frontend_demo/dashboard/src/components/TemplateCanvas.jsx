@@ -19,11 +19,12 @@ export function TemplateThumb({ index }) {
 }
 
 // Website header image, 1200 x 630. Logo bar, colors and fonts are locked; photo and headline are editable.
-export default function TemplateCanvas({ template = 0, headline, photo, maxWidth }) {
+// `name` comes from the template list the server returns; the constant above is only a fallback for old data.
+export default function TemplateCanvas({ template = 0, name, headline, photo, maxWidth }) {
   return (
     <Box sx={{ aspectRatio: '1200 / 630', width: '100%', maxWidth, bgcolor: MAROON, color: '#fff', position: 'relative', overflow: 'hidden', borderRadius: '3px', containerType: 'inline-size' }}>
       <Box sx={{ position: 'absolute', left: '6%', top: '14%', fontFamily: fonts.heading, fontWeight: 700, fontSize: '2.6cqw', letterSpacing: '0.1em', color: GOLD, textTransform: 'uppercase' }}>
-        {TEMPLATES[template]}
+        {name || TEMPLATES[template]}
       </Box>
       <Box sx={{ position: 'absolute', left: '6%', top: '24%', width: '52%', fontFamily: fonts.heading, fontWeight: 700, fontSize: '4.6cqw', lineHeight: 1.05, textTransform: 'uppercase' }}>
         {headline}
