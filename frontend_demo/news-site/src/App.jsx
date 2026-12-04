@@ -6,6 +6,8 @@ import Section from './pages/Section';
 import Article from './pages/Article';
 import KnowledgeBase from './pages/KnowledgeBase';
 import Advisor from './pages/Advisor';
+import AcademicCalendar from './pages/AcademicCalendar';
+import Clubs from './pages/Clubs';
 import { USE_MOCK } from './api';
 
 export default function App() {
@@ -19,6 +21,8 @@ export default function App() {
           <Route path="/news/:slug" element={<Article />} />
           <Route path="/knowledge-base" element={<KnowledgeBase />} />
           <Route path="/advisor" element={<Advisor />} />
+          <Route path="/academic-calendar" element={<AcademicCalendar />} />
+          <Route path="/clubs" element={<Clubs />} />
           <Route path="/:section" element={<Section />} />
         </Routes>
       </main>

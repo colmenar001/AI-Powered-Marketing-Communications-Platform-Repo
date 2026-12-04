@@ -27,10 +27,11 @@ public class PublicNewsController {
         SELECT r.id, r.content_type, r.template, r.graphic_headline, r.publish_on, r.audience,
                (SELECT name FROM graphic_template WHERE id = r.template) AS template_name,
                (SELECT code FROM department WHERE id = r.department_id) AS department_code,
+               r.club_id, (SELECT name FROM club WHERE id = r.club_id) AS club_name,
                d.headline, d.summary, d.body, d.cta, d.alt_text
         FROM content_request r
         JOIN draft d ON d.request_id = r.id AND d.version = (SELECT max(version) FROM draft WHERE request_id = r.id)
-        WHERE r.status IN ('Published', 'Scheduled') AND r.publish_on <= current_date
+        WHERE r.channel = 'website' AND r.status IN ('Published', 'Scheduled') AND r.publish_on <= current_date
         """;
 
     private final JdbcTemplate db;
@@ -98,6 +99,8 @@ public class PublicNewsController {
         p.put("templateName", r.get("template_name"));
         p.put("department", r.get("department_code"));
         p.put("audience", r.get("audience"));
+        p.put("clubId", r.get("club_id"));
+        p.put("clubName", r.get("club_name"));
         p.put("graphicHeadline", r.get("graphic_headline"));
         p.put("publishedOn", r.get("publish_on").toString());
         p.put("headline", headline);

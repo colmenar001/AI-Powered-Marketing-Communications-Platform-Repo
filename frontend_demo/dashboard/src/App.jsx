@@ -9,13 +9,14 @@ import Approvals from './pages/Approvals';
 import TechStack from './pages/TechStack';
 import KnowledgeBase from './pages/KnowledgeBase';
 import Admin from './pages/Admin';
+import Reports from './pages/Reports';
 import Advisor from './pages/Advisor';
 import Calendar from './pages/Calendar';
 
 function Protected({ children, role }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  if (role && user.role !== role) return <Navigate to="/" replace />;
+  if (role && ![].concat(role).includes(user.role)) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/advisor" element={<Advisor />} />
         <Route path="/kb" element={<KnowledgeBase />} />
+        <Route path="/reports" element={<Protected role={['APPROVER', 'ADMIN']}><Reports /></Protected>} />
         <Route path="/admin" element={<Protected role="ADMIN"><Admin /></Protected>} />
         <Route path="/tech" element={<TechStack />} />
       </Route>

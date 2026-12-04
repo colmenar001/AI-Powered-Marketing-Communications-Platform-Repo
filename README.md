@@ -282,6 +282,15 @@ After pulling these changes restart the backend once: Flyway applies V3 (profess
 
 ---
 
+### 6b. Student life and reporting (calendar, clubs, reports)
+
+- **Academic calendar** (public page `/academic-calendar` on the news site): the real 2026-27 dates from the Gannon Registrar's published calendars (Fall 2026, Spring 2027, Summer 2027), with a month grid, a timeline, filters, a term progress bar, key dates, CIS events, an `.ics` download and print. The dates live in the `academic_event` table (migration V12), not in code, and an Admin can correct them through the API. Gannon says the 2026-27 schedules may still change, so the page tells students to confirm with the Registrar.
+- **Clubs and events** (public page `/clubs`): 137 real student organizations from Gannon's public directory (`engageu.gannon.edu`, migration V13), searchable and filterable, each linking to its page there. Admins add, edit and retire clubs in **Admin > Clubs**. Faculty can pick a club on a new request, so the event shows under that club and in the events list (with a "Show events from" filter). The advisor chatbot receives a short club overview plus the clubs that match the question.
+- **Reports** (dashboard `/reports`, Approver and Admin): posts per status, channel, channel by status, content type, template, club, department and month. Approvers see their own department; an Admin sees all.
+- **Housekeeping and safety:** a daily retention job removes audit-log rows older than 365 days and AI-usage rows older than 90 days (`studio.retention.audit-days`, `studio.retention.claude-call-days`; never less than 30 days, 0 turns it off). A database trigger makes `audit_log` rows impossible to edit (V14). Start-up warnings flag demo passwords on a network-reachable server, wildcard CORS and a missing API key. Every API answer carries `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a `Permissions-Policy`.
+
+---
+
 ## 7. Security
 
 ### Authentication and authorization
@@ -379,6 +388,17 @@ Both login steps return HTTP 429 after 5 failures.
 | POST, PUT, DELETE | `/api/kb`, `/api/kb/{id}` | ADMIN | Add, edit, delete |
 | POST | `/api/chat` | signed-in | Advisor chatbot (sees faculty entries too) |
 
+**Clubs, academic calendar and reports**
+
+| Method | Path | Who | What |
+| --- | --- | --- | --- |
+| GET | `/api/public/clubs` | anyone | Active clubs |
+| GET, POST, PUT, DELETE | `/api/clubs`, `/api/clubs/{id}` | ADMIN | List all (including retired), add, edit, retire |
+| GET | `/api/public/academic-calendar?term=` | anyone | Calendar entries (`term` like `Fall 2026`) |
+| GET | `/api/public/academic-calendar.ics` | anyone | The same dates as an iCalendar file |
+| GET, POST, PUT, DELETE | `/api/academic-calendar`, `/api/academic-calendar/{id}` | ADMIN | List all, add, edit, delete |
+| GET | `/api/reports/summary` | APPROVER, ADMIN | Counts for the Reports page |
+
 **Public (no login)**
 
 | Method | Path | What |
@@ -400,14 +420,16 @@ Both login steps return HTTP 429 after 5 failures.
 │   ├── pom.xml
 │   └── src/
 │       ├── main/java/edu/gannon/cis/studio/   # ai, auth, catalog, chat, common, config, document,
-│       │                                       # factcheck, publicapi, request, security
+│       │                                       # factcheck, publicapi, request, security,
+│       │                                       # calendar, club, report, maintenance
 │       ├── main/resources/application.yml      # all configuration
-│       ├── main/resources/db/migration/        # V1 to V4 SQL
+│       ├── main/resources/db/migration/        # V1 to V14 SQL (calendar V10/V12, clubs V11/V13, audit trigger V14)
 │       └── test/java/...                       # 48 unit tests
 ├── frontend_demo/
 │   ├── dashboard/                 # faculty, approver, admin UI (:5173); pages: Login, Home, NewRequest,
-│   │                              #   Request, Approvals, Advisor, KnowledgeBase, Admin, TechStack
-│   └── news-site/                 # public site (:5174); pages: Home, Article, Section, KnowledgeBase, Advisor
+│   │                              #   Request, Approvals, Calendar, Reports, Advisor, KnowledgeBase, Admin, TechStack
+│   └── news-site/                 # public site (:5174); pages: Home, Article, Section, Clubs,
+│                                  #   AcademicCalendar, KnowledgeBase, Advisor
 ├── demo_files/                    # sample-research-paper.pdf, injection-test.pdf
 ├── Doc_files/                     # course deliverables, analyses, meeting minutes
 ├── Caddyfile                      # optional local HTTPS reverse proxy

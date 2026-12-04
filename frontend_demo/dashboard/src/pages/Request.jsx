@@ -8,7 +8,8 @@ import SentenceView, { Legend } from '../components/SentenceView';
 import ChecksList from '../components/ChecksList';
 import TracePanel from '../components/TracePanel';
 import NewsPreview from '../components/NewsPreview';
-import TemplateCanvas from '../components/TemplateCanvas';
+import ServerGraphic from '../components/ServerGraphic';
+import PostKit from '../components/PostKit';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { brand, fonts } from '../theme';
@@ -24,6 +25,17 @@ function Fingerprint({ value }) {
       <Typography fontSize={14} color="text.secondary">Any change from here on sends the post back for approval.</Typography>
       <Typography sx={{ fontFamily: fonts.mono, fontSize: 12, wordBreak: 'break-all', mt: 1 }}>SHA-256 · {value}</Typography>
     </Paper>
+  );
+}
+
+// The preview of a finished post. Instagram posts also get the ready-to-post panel (image, caption, hashtags),
+// because the system never posts to Instagram itself: a person does, from these files.
+function FinishedPost({ r }) {
+  return (
+    <>
+      <NewsPreview request={r} />
+      {r.channel === 'instagram' && r.article && <PostKit request={r} />}
+    </>
   );
 }
 
@@ -64,7 +76,7 @@ export default function Request() {
   const header = (
     <>
       {STEP[r.status] != null && <StepBar current={STEP[r.status]} />}
-      <PageHeader eyebrow={`Request #${r.requestId} · ${r.contentType} · ${personal ? 'Your own accounts' : 'Website'}${r.audience ? ` · for ${r.audience}` : ''}${r.version ? ` · version ${r.version}` : ''}`} title={r.article?.headline || r.title} action={<StatusChip status={r.status} />} />
+      <PageHeader eyebrow={`Request #${r.requestId} · ${r.contentType} · ${personal ? 'Your own accounts' : r.channel === 'instagram' ? 'Instagram' : 'Website'}${r.audience ? ` · for ${r.audience}` : ''}${r.version ? ` · version ${r.version}` : ''}`} title={r.article?.headline || r.title} action={<StatusChip status={r.status} />} />
       {r.siblings?.length > 0 && (
         <Alert severity="info" sx={{ mb: 2 }} action={null}>
           This source also produced {r.siblings.length} other post{r.siblings.length > 1 ? 's' : ''}, one per audience. Each is checked and approved on its own:{' '}
@@ -85,7 +97,7 @@ export default function Request() {
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0,1fr) 360px' }, gap: 3, alignItems: 'start' }}>
           <Paper sx={{ minWidth: 0 }}>
             <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: `1px solid ${brand.line}` }} variant="scrollable">
-              <Tab label="Article" /><Tab label="Header image" /><Tab label="Preview on CIS News" />
+              <Tab label="Article" /><Tab label={r.channel === 'instagram' ? 'Post image' : 'Header image'} /><Tab label={r.channel === 'instagram' ? 'Preview on Instagram' : 'Preview on CIS News'} />
             </Tabs>
             <Box sx={{ p: 2.5 }}>
               {tab === 0 && !editing && (
@@ -97,12 +109,12 @@ export default function Request() {
                     <Typography sx={{ fontSize: 16 }}>{r.article.summary}</Typography>
                   </Box>
                   <Box>
-                    <Typography variant="overline" color="text.secondary">Article body</Typography>
+                    <Typography variant="overline" color="text.secondary">{r.channel === 'instagram' ? 'Caption' : 'Article body'}</Typography>
                     <SentenceView sentences={r.sentences} selected={sel} onSelect={setSel} onFix={fix} />
                   </Box>
                   <Box>
-                    <Typography variant="overline" color="text.secondary">Call to action</Typography>
-                    <Typography>{r.article.cta}</Typography>
+                    <Typography variant="overline" color="text.secondary">{r.channel === 'instagram' ? 'Hashtags' : 'Call to action'}</Typography>
+                    <Typography sx={r.channel === 'instagram' ? { color: '#00376B', fontWeight: 600 } : undefined}>{r.article.cta}</Typography>
                   </Box>
                 </Stack>
               )}
@@ -110,16 +122,16 @@ export default function Request() {
                 <Stack spacing={2}>
                   <TextField id="headline" label="Headline" value={draft.headline} onChange={(e) => setDraft({ ...draft, headline: e.target.value })} fullWidth />
                   <TextField id="summary" label="Summary" value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} fullWidth multiline minRows={2} />
-                  <TextField id="body" label="Article body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} fullWidth multiline minRows={6} />
-                  <TextField id="cta" label="Call to action" value={draft.cta} onChange={(e) => setDraft({ ...draft, cta: e.target.value })} fullWidth />
+                  <TextField id="body" label={r.channel === 'instagram' ? 'Caption' : 'Article body'} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} fullWidth multiline minRows={6} />
+                  <TextField id="cta" label={r.channel === 'instagram' ? 'Hashtags' : 'Call to action'} value={draft.cta} onChange={(e) => setDraft({ ...draft, cta: e.target.value })} fullWidth />
                   <Typography fontSize={12} color="text.secondary">Saving creates a new version, and only the changed sentences are checked again.</Typography>
                 </Stack>
               )}
               {tab === 1 && (
                 <Stack spacing={1.5}>
-                  <TemplateCanvas name={r.templateName} headline={r.graphicHeadline || r.article.headline} photo />
+                  <ServerGraphic request={r} version={r.version} />
                   <TextField id="alt" label="Alt text (read by screen readers)" value={draft.altText || ''} onChange={(e) => setDraft({ ...draft, altText: e.target.value })} fullWidth multiline />
-                  <Typography fontSize={12} color="text.secondary">Rendered by the server at 1200 × 630 px. Logo bar, colors and fonts locked.</Typography>
+                  <Typography fontSize={12} color="text.secondary">Rendered by the server at {r.channel === 'instagram' ? '1080 × 1080' : '1200 × 630'} px. Logo bar, colors and fonts locked.</Typography>
                   <Button variant="outlined" sx={{ alignSelf: 'flex-start' }} onClick={() => run('png', async () => {
                     const blob = await api.graphicPng(r.requestId);
                     const a = document.createElement('a');
@@ -130,6 +142,7 @@ export default function Request() {
                 </Stack>
               )}
               {tab === 2 && <NewsPreview request={{ ...r, article: draft }} />}
+              {tab === 2 && r.channel === 'instagram' && <PostKit request={{ ...r, article: draft }} />}
             </Box>
             <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="center" sx={{ px: 2.5, pb: 2.5 }}>
               {editing || JSON.stringify(draft) !== JSON.stringify(r.article) ? (
@@ -202,10 +215,12 @@ export default function Request() {
       <>
         {header}
         <Paper sx={{ p: 2.5, maxWidth: 760 }}>
-          <Typography variant="h6" sx={{ mb: 1 }}>Post it on your own accounts</Typography>
-          <Typography sx={{ whiteSpace: 'pre-wrap', fontSize: 15, mb: 2 }}>{copyText}</Typography>
+          <Typography variant="h6" sx={{ mb: 1 }}>Post it on your {r.channel === 'instagram' ? 'Instagram' : 'own accounts'}</Typography>
+          {r.channel === 'instagram'
+            ? <Box sx={{ mb: 2 }}><FinishedPost r={r} /></Box>
+            : <Typography sx={{ whiteSpace: 'pre-wrap', fontSize: 15, mb: 2 }}>{copyText}</Typography>}
           <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
-            <Button variant="outlined" color="inherit" onClick={() => navigator.clipboard?.writeText(copyText).then(() => setToast('Copied. Paste it into your post.'))}>Copy text</Button>
+            {r.channel !== 'instagram' && <Button variant="outlined" color="inherit" onClick={() => navigator.clipboard?.writeText(copyText).then(() => setToast('Copied. Paste it into your post.'))}>Copy text</Button>}
             <Button variant="contained" size="large" disabled={!!busy} onClick={() => run('pub', () => api.publish(r.requestId, today()), 'Marked as posted')}>Mark as posted</Button>
           </Stack>
           <Typography fontSize={12} color="text.secondary" sx={{ mt: 1.5 }}>This post is not added to the official CIS News site. To post on an official department or college page, make a new request and choose "Official pages".</Typography>
@@ -224,11 +239,13 @@ export default function Request() {
           <Stack spacing={3} sx={{ minWidth: 0 }}>
             <Paper sx={{ overflow: 'hidden' }}>
               <Box sx={{ bgcolor: brand.band, px: 2, py: 1.25, fontSize: 13, color: 'text.secondary', display: 'grid' }}>
-                <b style={{ color: brand.ink }}>From: CIS Content Studio</b><span>To: {r.owner}</span><span>Subject: Your Website post was approved</span>
+                <b style={{ color: brand.ink }}>From: CIS Content Studio</b><span>To: {r.owner}</span><span>Subject: Your {r.channel === 'instagram' ? 'Instagram' : 'Website'} post was approved</span>
               </Box>
-              <Typography sx={{ p: 2, fontSize: 14 }}>Your post "{r.article.headline}" was approved{r.comment ? `: "${r.comment}"` : ''}. Pick a date and it goes live on the CIS News website.</Typography>
+              <Typography sx={{ p: 2, fontSize: 14 }}>Your post "{r.article.headline}" was approved{r.comment ? `: "${r.comment}"` : ''}. {r.channel === 'instagram' ? 'Use the Ready to post panel below to save the image and caption, then post it on Instagram yourself.' : 'Pick a date and it goes live on the CIS News website.'}</Typography>
             </Paper>
-            {faculty ? (
+            {r.channel === 'instagram' ? (
+              <Alert severity="success">Approved for Instagram. The system never posts to social media for you, so the image and caption are ready below.</Alert>
+            ) : faculty ? (
               <Paper sx={{ p: 2.5 }}>
                 <Typography variant="h6" sx={{ mb: 1.5 }}>Publish on CIS News</Typography>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
@@ -240,7 +257,7 @@ export default function Request() {
                 <Typography fontSize={12} color="text.secondary" sx={{ mt: 1.5 }}>The system checks the approval fingerprint again before publishing. It never posts to social media.</Typography>
               </Paper>
             ) : <Alert severity="success">Approved. The faculty member now picks the publish date.</Alert>}
-            <NewsPreview request={r} />
+            <FinishedPost r={r} />
           </Stack>
           <Stack spacing={3}><Fingerprint value={r.fingerprint} /><TracePanel trace={r.trace} /></Stack>
         </Box>
@@ -260,7 +277,7 @@ export default function Request() {
           {r.status === 'Posted' && <Alert severity="success">Marked as posted on your own accounts{r.publishOn ? ` on ${r.publishOn}` : ''}. It is not on the official CIS News site.</Alert>}
           {r.status === 'Scheduled' && <Alert severity="success">Scheduled to go live on the CIS News website on {r.publishOn}.</Alert>}
           {r.article
-            ? <NewsPreview request={r} />
+            ? <FinishedPost r={r} />
             : <Alert severity="info">This request has no draft yet. The article is created after the key facts are confirmed. If that step didn't finish, start a new request.</Alert>}
         </Stack>
         <Stack spacing={3}>{r.fingerprint && <Fingerprint value={r.fingerprint} />}{r.trace?.length > 0 && <TracePanel trace={r.trace} />}</Stack>

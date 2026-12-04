@@ -28,6 +28,11 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, TokenFilter tokenFilter) throws Exception {
         http.csrf(c -> c.disable())
+            // Extra browser protections on every API answer: never framed, never leak the page address, no camera/mic/location.
+            .headers(h -> h
+                .frameOptions(f -> f.deny())
+                .referrerPolicy(r -> r.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                .addHeaderWriter(new org.springframework.security.web.header.writers.StaticHeadersWriter("Permissions-Policy", "camera=(), microphone=(), geolocation=()")))
             .cors(Customizer.withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
@@ -35,9 +40,11 @@ public class SecurityConfig {
                         "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/requests/*/approve", "/api/requests/*/send-back").hasRole("APPROVER")
                 // Departments, graphic templates and the knowledge base can only be changed by an Admin.
-                .requestMatchers(HttpMethod.POST, "/api/departments", "/api/templates", "/api/kb").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.PUT, "/api/templates/*", "/api/kb/*").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.DELETE, "/api/templates/*", "/api/kb/*").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/departments", "/api/templates", "/api/kb", "/api/academic-calendar", "/api/clubs").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/templates/*", "/api/kb/*", "/api/academic-calendar/*", "/api/clubs/*").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/templates/*", "/api/kb/*", "/api/academic-calendar/*", "/api/clubs/*").hasRole("ADMIN")
+                // Report numbers: Approvers (their department) and Admins (everything). Faculty get 403.
+                .requestMatchers(HttpMethod.GET, "/api/reports/**").hasAnyRole("APPROVER", "ADMIN")
                 .anyRequest().authenticated())
             .exceptionHandling(e -> e
                 .authenticationEntryPoint((req, res, ex) -> {

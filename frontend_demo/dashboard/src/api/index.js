@@ -24,6 +24,8 @@ const live = {
     (files || []).forEach((f) => data.append('files', f));
     return unwrap(client.post('/api/requests', data));
   },
+  // The server (running on this computer) writes the image and caption straight into the Downloads folder.
+  saveToDownloads: (id) => unwrap(client.post(`/api/requests/${id}/save-to-downloads`)),
   graphicPng: (id) => client.get(`/api/requests/${id}/graphic.png`, { responseType: 'blob' }).then((r) => r.data),
   generate: (id, facts) => unwrap(client.post(`/api/requests/${id}/generate`, { facts })),
   saveDraft: (id, article) => unwrap(client.put(`/api/requests/${id}/draft`, article)),
@@ -34,6 +36,13 @@ const live = {
   // Admin-maintained data: departments, graphic templates, knowledge base.
   listDepartments: () => unwrap(client.get('/api/departments')),
   addDepartment: (code, name) => unwrap(client.post('/api/departments', { code, name })),
+  // Student clubs: the list is public; changing it is Admin-only.
+  listClubs: () => unwrap(client.get('/api/public/clubs')),
+  adminClubs: () => unwrap(client.get('/api/clubs')),
+  addClub: (c) => unwrap(client.post('/api/clubs', c)),
+  updateClub: (id, c) => unwrap(client.put(`/api/clubs/${id}`, c)),
+  retireClub: (id) => unwrap(client.delete(`/api/clubs/${id}`)),
+  reportSummary: () => unwrap(client.get('/api/reports/summary')),
   listTemplates: (all = false) => unwrap(client.get('/api/templates', { params: { all } })),
   addTemplate: (t) => unwrap(client.post('/api/templates', t)),
   updateTemplate: (id, t) => unwrap(client.put(`/api/templates/${id}`, t)),

@@ -29,4 +29,11 @@ class PromptsAudienceTest {
     @Test void theOldNoArgumentPromptStillMeansCis() {
         assertTrue(Prompts.articleSystem().contains("Computer and Information Science (CIS) Department"));
     }
+
+    @Test void instagramPromptForbidsInventedNumbers() {
+        String p = Prompts.instagramSystem("CIS", "Computer and Information Science");
+        assertTrue(p.contains("Do not write any percentage"));
+        assertTrue(p.contains("no numbers at all"));
+        assertTrue(p.contains("Instagram channel rules"));
+    }
 }

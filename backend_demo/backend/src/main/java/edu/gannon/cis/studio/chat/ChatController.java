@@ -78,6 +78,49 @@ public class ChatController {
      * 3) entries matching any word of the conversation. Looks at every question the person asked, not just the last one.
      */
     private List<Entry> entries(long deptId, boolean signedIn, List<Map<String, String>> messages) {
+        List<Entry> out = new ArrayList<>(kbEntries(deptId, signedIn, messages));
+        out.addAll(clubEntries(messages));
+        return out;
+    }
+
+    /**
+     * Student clubs for the advisor: a short overview plus the clubs that match what the person asked about (up to 12),
+     * or the tech clubs when nothing matches. Only a few are sent so the prompt stays small even with hundreds of clubs.
+     */
+    private static final java.util.Set<String> GENERIC_CLUB_WORDS = java.util.Set.of("club", "clubs", "join", "organization", "organizations", "student", "students", "gannon", "university", "campus", "group", "groups", "team", "teams", "activity", "activities", "there", "any", "want", "like", "find", "looking");
+
+    private List<Entry> clubEntries(List<Map<String, String>> messages) {
+        List<Entry> out = new ArrayList<>();
+        var cats = db.queryForList("SELECT category, count(*) AS n FROM club WHERE active GROUP BY category ORDER BY category");
+        if (cats.isEmpty()) return out;
+        long total = cats.stream().mapToLong(c -> ((Number) c.get("n")).longValue()).sum();
+        StringBuilder overview = new StringBuilder("There are " + total + " active student organizations in the clubs directory, by category: ");
+        overview.append(cats.stream().map(c -> c.get("category") + " " + c.get("n")).collect(java.util.stream.Collectors.joining(", ")));
+        overview.append(". Students can browse all of them on the Clubs page of the news site.");
+        out.add(new Entry("Student clubs", "Student clubs overview", overview.toString(), "Clubs directory"));
+        // Words like "club" or "join" appear in almost every club, so they would drown out the topic words (cybersecurity, robotics...).
+        String any = java.util.Arrays.stream(AdvisorPrompts.anyWordQuery(messages).split("\\s*\\|\\s*"))
+            .filter(w -> !w.isBlank() && !GENERIC_CLUB_WORDS.contains(w.toLowerCase(java.util.Locale.ROOT).replace("'", "")))
+            .collect(java.util.stream.Collectors.joining(" | "));
+        String cols = "SELECT name, category, description, meets, location, contact_email, website, source FROM club WHERE active";
+        List<Map<String, Object>> rows = any.isBlank() ? List.of() : db.queryForList(cols +
+            " AND to_tsvector('english', name || ' ' || description) @@ to_tsquery('english', ?) " +
+            "ORDER BY ts_rank(to_tsvector('english', name || ' ' || description), to_tsquery('english', ?)) DESC LIMIT 12", any, any);
+        if (rows.isEmpty()) rows = db.queryForList(cols + " AND category = 'tech' ORDER BY lower(name) LIMIT 8");
+        for (var c : rows) {
+            StringBuilder t = new StringBuilder(String.valueOf(c.get("description")));
+            t.append(" Category: ").append(c.get("category")).append(".");
+            if (c.get("meets") != null) t.append(" Meets: ").append(c.get("meets")).append(".");
+            if (c.get("location") != null) t.append(" Where: ").append(c.get("location")).append(".");
+            if (c.get("contact_email") != null) t.append(" Contact: ").append(c.get("contact_email")).append(".");
+            if (c.get("website") != null) t.append(" More: ").append(c.get("website")).append(".");
+            if ("sample".equals(c.get("source"))) t.append(" (Sample entry: details not confirmed.)");
+            out.add(new Entry("Student clubs", String.valueOf(c.get("name")), t.toString(), "Clubs directory"));
+        }
+        return out;
+    }
+
+    private List<Entry> kbEntries(long deptId, boolean signedIn, List<Map<String, String>> messages) {
         String audience = signedIn ? "" : " AND audience IN ('student', 'all')";
         String cols = "SELECT category, heading, text, source FROM kb_chunk WHERE department_id = ?" + audience;
         List<Entry> all = map(db.queryForList(cols + " ORDER BY category, heading", deptId));

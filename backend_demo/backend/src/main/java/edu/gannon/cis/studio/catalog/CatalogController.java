@@ -2,6 +2,7 @@ package edu.gannon.cis.studio.catalog;
 
 import edu.gannon.cis.studio.auth.Session;
 import edu.gannon.cis.studio.common.ApiException;
+import edu.gannon.cis.studio.graphics.TemplateSpec;
 import edu.gannon.cis.studio.security.AuditLog;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +30,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 public class CatalogController {
     public record DepartmentBody(String code, String name) {}
-    public record TemplateBody(String name, String channel, Integer width, Integer height, Boolean active, Long departmentId) {}
+    public record TemplateBody(String name, String channel, Integer width, Integer height, Boolean active, Long departmentId,
+                               String layout, String bgColor, String accentColor, String textColor, String footerText, String photoShape) {}
+    /** Every column the dashboard needs to list, preview and edit a template. */
+    private static final String TEMPLATE_COLUMNS = "id, name, channel, width, height, active, department_id AS \"departmentId\", layout, " +
+        "bg_color AS \"bgColor\", accent_color AS \"accentColor\", text_color AS \"textColor\", footer_text AS \"footerText\", photo_shape AS \"photoShape\"";
     public record KbBody(String heading, String text, String audience, String category, String source, Long departmentId) {}
 
     static final Set<String> CHANNELS = Set.of("website", "newsletter", "instagram", "linkedin");
@@ -65,7 +70,7 @@ public class CatalogController {
     public List<Map<String, Object>> templates(@AuthenticationPrincipal Session user, @RequestParam(defaultValue = "false") boolean all) {
         boolean includeRetired = all && "ADMIN".equals(user.role());
         return db.queryForList(
-            "SELECT id, name, channel, width, height, active, department_id AS \"departmentId\" FROM graphic_template " +
+            "SELECT " + TEMPLATE_COLUMNS + " FROM graphic_template " +
             "WHERE (department_id IS NULL OR department_id = ?) " + (includeRetired ? "" : "AND active ") + "ORDER BY id",
             departmentOf(user));
     }
@@ -76,26 +81,37 @@ public class CatalogController {
         String name = cleanName(b.name());
         String channel = b.channel() == null ? "website" : b.channel().toLowerCase(Locale.ROOT);
         if (!CHANNELS.contains(channel)) throw ApiException.badRequest("Channel must be one of " + CHANNELS + ".");
-        int w = b.width() == null ? 1200 : b.width(), h = b.height() == null ? 630 : b.height();
-        if (w < 100 || w > 4000 || h < 100 || h > 4000) throw ApiException.badRequest("Width and height must be between 100 and 4000 pixels.");
+        int w = TemplateSpec.size(b.width(), 1200, "Width"), h = TemplateSpec.size(b.height(), 630, "Height");
+        String layout = TemplateSpec.layout(b.layout(), w, h), shape = TemplateSpec.shape(b.photoShape());
+        String bg = TemplateSpec.color(b.bgColor(), TemplateSpec.BG, "Background color"), accent = TemplateSpec.color(b.accentColor(), TemplateSpec.ACCENT, "Accent color"),
+               text = TemplateSpec.color(b.textColor(), TemplateSpec.TEXT, "Text color"), footer = TemplateSpec.footer(b.footerText());
         Long dept = b.departmentId() == null ? departmentOf(user) : b.departmentId();
         Map<String, Object> row = db.queryForMap(
-            "INSERT INTO graphic_template (department_id, name, channel, width, height) VALUES (?, ?, ?, ?, ?) " +
-            "RETURNING id, name, channel, width, height, active, department_id AS \"departmentId\"", dept, name, channel, w, h);
-        audit.log(user.email(), "TEMPLATE_ADDED", name + " (" + channel + " " + w + "x" + h + ")");
+            "INSERT INTO graphic_template (department_id, name, channel, width, height, layout, bg_color, accent_color, text_color, footer_text, photo_shape) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " + TEMPLATE_COLUMNS, dept, name, channel, w, h, layout, bg, accent, text, footer, shape);
+        audit.log(user.email(), "TEMPLATE_ADDED", name + " (" + channel + " " + w + "x" + h + ", " + layout + ")");
         return row;
     }
 
     @PutMapping("/templates/{id}")
     public Map<String, Object> updateTemplate(@AuthenticationPrincipal Session user, @PathVariable long id, @RequestBody TemplateBody b) {
         requireAdmin(user);
-        var cur = db.queryForList("SELECT name, active FROM graphic_template WHERE id = ?", id);
-        if (cur.isEmpty()) throw ApiException.notFound("Template " + id + " was not found.");
-        String name = b.name() == null ? (String) cur.get(0).get("name") : cleanName(b.name());
-        boolean active = b.active() == null ? (Boolean) cur.get(0).get("active") : b.active();
-        db.update("UPDATE graphic_template SET name = ?, active = ? WHERE id = ?", name, active, id);
+        var rows = db.queryForList("SELECT * FROM graphic_template WHERE id = ?", id);
+        if (rows.isEmpty()) throw ApiException.notFound("Template " + id + " was not found.");
+        var cur = rows.get(0);
+        // Only what the caller sends changes; everything else keeps its value. The channel never changes.
+        String name = b.name() == null ? (String) cur.get("name") : cleanName(b.name());
+        boolean active = b.active() == null ? (Boolean) cur.get("active") : b.active();
+        int w = TemplateSpec.size(b.width(), ((Number) cur.get("width")).intValue(), "Width"), h = TemplateSpec.size(b.height(), ((Number) cur.get("height")).intValue(), "Height");
+        String layout = b.layout() == null ? (String) cur.get("layout") : TemplateSpec.layout(b.layout(), w, h);
+        String shape = b.photoShape() == null ? (String) cur.get("photo_shape") : TemplateSpec.shape(b.photoShape());
+        String bg = TemplateSpec.color(b.bgColor(), (String) cur.get("bg_color"), "Background color"), accent = TemplateSpec.color(b.accentColor(), (String) cur.get("accent_color"), "Accent color"),
+               text = TemplateSpec.color(b.textColor(), (String) cur.get("text_color"), "Text color");
+        String footer = b.footerText() == null ? (String) cur.get("footer_text") : TemplateSpec.footer(b.footerText());
+        db.update("UPDATE graphic_template SET name = ?, active = ?, width = ?, height = ?, layout = ?, bg_color = ?, accent_color = ?, text_color = ?, footer_text = ?, photo_shape = ? WHERE id = ?",
+            name, active, w, h, layout, bg, accent, text, footer, shape, id);
         audit.log(user.email(), active ? "TEMPLATE_UPDATED" : "TEMPLATE_RETIRED", "template " + id);
-        return db.queryForMap("SELECT id, name, channel, width, height, active, department_id AS \"departmentId\" FROM graphic_template WHERE id = ?", id);
+        return db.queryForMap("SELECT " + TEMPLATE_COLUMNS + " FROM graphic_template WHERE id = ?", id);
     }
 
     /** "Delete" retires the template. Posts that already used it keep their graphic. */

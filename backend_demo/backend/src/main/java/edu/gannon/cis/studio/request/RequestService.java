@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.gannon.cis.studio.ai.ClaudeClient;
+import edu.gannon.cis.studio.ai.Hashtags;
 import edu.gannon.cis.studio.ai.ClaudeRateLimiter;
 import edu.gannon.cis.studio.ai.Prompts;
 import edu.gannon.cis.studio.auth.Session;
@@ -115,13 +116,16 @@ public class RequestService {
         Map<String, Object> answers = meta.answers() == null ? Map.of() : meta.answers();
         audiencesOf(answers);   // rejects more than 3 audiences before anything is saved
         long template = meta.template() == null ? 1 : meta.template();
-        Integer known = db.queryForObject("SELECT count(*) FROM graphic_template WHERE id = ? AND active", Integer.class, template);
-        if (known == null || known == 0) throw ApiException.badRequest("That graphic template is not available. Pick another one.");
+        String channel = meta.channels() == null || meta.channels().isEmpty() ? "website" : meta.channels().get(0);
+        if (!Set.of("website", "instagram").contains(channel)) throw ApiException.badRequest("That channel is not available yet. Pick Website or Instagram.");
+        Integer known = db.queryForObject("SELECT count(*) FROM graphic_template WHERE id = ? AND active AND channel = ?", Integer.class, template, channel);
+        if (known == null || known == 0) throw ApiException.badRequest("That graphic template is not available for " + channel + ". Pick another one.");
+        Long club = clubOf(answers);
         Long id = db.queryForObject(
-            "INSERT INTO content_request (owner_id, content_type, channel, answers, template, graphic_headline, department_id, destination) " +
-            "VALUES (?, ?, 'website', ?, ?, ?, coalesce((SELECT department_id FROM app_user WHERE id = ?), 1), ?) RETURNING id",
-            Long.class, user.userId(), String.valueOf(answers.getOrDefault("type", "Research paper")),
-            mapper.writeValueAsString(answers), template, meta.headline(), user.userId(), destinationOf(answers));
+            "INSERT INTO content_request (owner_id, content_type, channel, answers, template, graphic_headline, department_id, destination, club_id) " +
+            "VALUES (?, ?, ?, ?, ?, ?, coalesce((SELECT department_id FROM app_user WHERE id = ?), 1), ?, ?) RETURNING id",
+            Long.class, user.userId(), String.valueOf(answers.getOrDefault("type", "Research paper")), channel,
+            mapper.writeValueAsString(answers), template, meta.headline(), user.userId(), destinationOf(answers), club);
         db.update("UPDATE content_request SET group_id = id WHERE id = ?", id);
 
         String paperName = paper.getOriginalFilename();
@@ -210,7 +214,7 @@ public class RequestService {
 
         String docText = db.queryForObject("SELECT coalesce(string_agg(scrubbed_text, E'\\n\\n'), '') FROM document WHERE request_id = ? AND scrubbed_text IS NOT NULL", String.class, id);
         var dept = db.queryForMap("SELECT code, name FROM department WHERE id = ?", req.get("department_id"));
-        trace.step("Build AI instructions", "Spring Boot", dept.get("code") + " rules + Website rules + answers + confirmed facts, one set per audience");
+        trace.step("Build AI instructions", "Spring Boot", dept.get("code") + " rules + " + ("instagram".equals(req.get("channel")) ? "Instagram" : "Website") + " rules + answers + confirmed facts, one set per audience");
 
         // Ask Claude for every audience BEFORE saving anything, so a failure on the second one leaves no half-finished set.
         List<ArticleIn> articles = new ArrayList<>();
@@ -218,10 +222,14 @@ public class RequestService {
             Map<String, Object> forThisPost = new LinkedHashMap<>(answers);
             forThisPost.put("audience", audience.isEmpty() ? List.of() : List.of(audience));
             trace.start();
-            var reply = claude.askForJson(Prompts.articleSystem((String) dept.get("code"), (String) dept.get("name")),
+            String system = "instagram".equals(req.get("channel"))
+                ? Prompts.instagramSystem((String) dept.get("code"), (String) dept.get("name"))
+                : Prompts.articleSystem((String) dept.get("code"), (String) dept.get("name"));
+            var reply = claude.askForJson(system,
                 Prompts.articleUser(forThisPost, factRows, background, docText));
+            boolean insta = "instagram".equals(req.get("channel"));
             ArticleIn a = new ArticleIn(text(reply.json(), "headline"), text(reply.json(), "summary"), text(reply.json(), "body"),
-                text(reply.json(), "cta"), text(reply.json(), "altText"));
+                insta ? Hashtags.normalize(text(reply.json(), "cta"), (String) dept.get("code")) : text(reply.json(), "cta"), text(reply.json(), "altText"));
             if (a.headline().isBlank() || a.body().isBlank()) throw new ApiException(502, "Claude's reply was missing the headline or body. Try again.");
             articles.add(a);
             trace.step("Write the article" + (audience.isEmpty() ? "" : " for " + audience), "Claude API", claude.model() + ", " + reply.outputTokens() + " output tokens, JSON validated");
@@ -244,11 +252,22 @@ public class RequestService {
         return dto(id);
     }
 
+    /** The club this post is for (answers.clubId), or null. It must be a club that exists and is still active. */
+    private Long clubOf(Map<String, Object> answers) {
+        Object v = answers.get("clubId");
+        if (v == null || String.valueOf(v).isBlank()) return null;
+        long id;
+        try { id = Long.parseLong(String.valueOf(v).trim()); } catch (NumberFormatException e) { throw ApiException.badRequest("Pick a club from the list."); }
+        Integer ok = db.queryForObject("SELECT count(*) FROM club WHERE id = ? AND active", Integer.class, id);
+        if (ok == null || ok == 0) throw ApiException.badRequest("That club is not available. Pick another one or leave it empty.");
+        return id;
+    }
+
     /** A sibling post for another audience: same owner, facts and source files, its own draft and approval. */
     private long copyRequest(long sourceId) {
         Long nid = db.queryForObject(
-            "INSERT INTO content_request (owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace) " +
-            "SELECT owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace FROM content_request WHERE id = ? RETURNING id",
+            "INSERT INTO content_request (owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace, club_id) " +
+            "SELECT owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace, club_id FROM content_request WHERE id = ? RETURNING id",
             Long.class, sourceId);
         db.update("INSERT INTO key_fact (request_id, position, fact_key, fact_value, source, confirmed) SELECT ?, position, fact_key, fact_value, source, confirmed FROM key_fact WHERE request_id = ?", nid, sourceId);
         db.update("INSERT INTO document (request_id, file_name, file_path, content_type, size_bytes, scan_result, page_count, scrubbed_text, pages_json, removed_count) " +
@@ -383,6 +402,8 @@ public class RequestService {
         d.put("answers", mapper.readValue((String) r.get("answers"), new TypeReference<Map<String, Object>>() {}));
         d.put("template", r.get("template"));
         d.put("templateName", r.get("template_name"));
+        var spec = db.queryForList("SELECT name, width, height, layout, bg_color AS \"bgColor\", accent_color AS \"accentColor\", text_color AS \"textColor\", footer_text AS \"footerText\", photo_shape AS \"photoShape\" FROM graphic_template WHERE id = ?", r.get("template"));
+        d.put("templateSpec", spec.isEmpty() ? null : spec.get(0));
         d.put("department", r.get("department_code"));
         d.put("destination", r.get("destination"));
         d.put("audience", r.get("audience"));

@@ -13,7 +13,7 @@ import { brand, fonts } from '../theme';
 const ROLE = { FACULTY: 'Faculty', APPROVER: 'Approver', ADMIN: 'Admin' };
 
 const linkSx = {
-  fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', fontSize: 19,
+  fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', fontSize: 16, letterSpacing: '0.02em',
   color: brand.gold, textDecoration: 'none', px: 1, py: 0.5, borderBottom: '3px solid transparent', whiteSpace: 'nowrap',
   '&:hover': { color: '#fff' },
   '&.active': { color: '#fff', borderBottomColor: brand.gold },
@@ -23,7 +23,7 @@ const linkSx = {
 export default function Layout() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  const wide = useMediaQuery('(min-width:1100px)');
+  const wide = useMediaQuery('(min-width:1400px)');
   const [open, setOpen] = useState(false);
 
   const items = [
@@ -31,14 +31,16 @@ export default function Layout() {
       { to: '/requests', label: 'Home', end: true },
       { to: '/requests/new', label: 'New request' },
     ] : user.role === 'ADMIN' ? [
-      { to: '/admin', label: 'Templates & departments' },
+      { to: '/admin', label: 'Admin' },
+      { to: '/reports', label: 'Reports' },
     ] : [
-      { to: '/approvals', label: 'Review queue' },
-      { to: '/requests', label: 'All requests', end: true },
+      { to: '/approvals', label: 'Reviews' },
+      { to: '/requests', label: 'Requests', end: true },
+      { to: '/reports', label: 'Reports' },
     ]),
     ...(user.role === 'ADMIN' ? [] : [{ to: '/calendar', label: 'Calendar' }]),
-    { to: '/kb', label: 'Knowledge base' },
-    { to: '/advisor', label: 'Ask the advisor' },
+    { to: '/kb', label: 'Knowledge' },
+    { to: '/advisor', label: 'Advisor' },
     { to: '/tech', label: 'How it works' },
   ];
 
@@ -53,9 +55,9 @@ export default function Layout() {
           </Box>
           <Box sx={{ flex: 1 }} />
           {wide ? (
-            <Stack direction="row" spacing={1.5} alignItems="center" component="nav" aria-label="Main">
+            <Stack direction="row" spacing={0.5} alignItems="center" component="nav" aria-label="Main">
               {items.map((it) => <Box key={it.to} component={NavLink} to={it.to} end={it.end} sx={linkSx}>{it.label}</Box>)}
-              <Button onClick={out} startIcon={<LogoutIcon />} sx={{ ml: 1, bgcolor: brand.maroonDark, color: '#fff', fontSize: 17, borderRadius: 0, px: 2, py: 1, '&:hover': { bgcolor: '#55001A' } }}>
+              <Button onClick={out} startIcon={<LogoutIcon />} sx={{ ml: 1, bgcolor: brand.maroonDark, color: '#fff', fontSize: 15, borderRadius: 0, px: 2, py: 0.75, whiteSpace: 'nowrap', flexShrink: 0, '&:hover': { bgcolor: '#55001A' } }}>
                 Sign out
               </Button>
             </Stack>

@@ -51,6 +51,35 @@ public final class Prompts {
             """.formatted(code, DATA_RULE, name, code);
     }
 
+    /**
+     * Instagram post. Same JSON keys as the website article, so drafts, fact checks and review work unchanged:
+     * headline = text on the square graphic, body = the caption, cta = the hashtag line, summary = the first line people see.
+     */
+    public static String instagramSystem(String code, String name) {
+        return """
+            You write Instagram posts for the Gannon University %s department (Instagram channel).
+            %s
+            Gannon rules:
+            - Use a person's full name and title on first mention (for example "Dr. Jordan Ellis"), then "Dr. Ellis".
+            - Say "Gannon University" and "%s (%s) Department" once in the caption.
+            - The post is written for ONE audience (see REQUEST). Match its vocabulary and angle, but state only confirmed facts.
+            - Friendly, upbeat, professional. No hype words like "groundbreaking" or "revolutionary". At most two emoji.
+            Instagram channel rules:
+            - headline: text printed on the square graphic, at most 60 characters, sentence case.
+            - summary: the first line of the caption, at most 125 characters, so it shows before "more".
+            - body: the full caption, 40 to 120 words in 2 or 3 short paragraphs separated by a blank line. Do not put hashtags in it.
+            - cta: ONE line of 4 to 8 hashtags separated by spaces, each starting with #, letters and digits only (for example "#GannonUniversity #CIS #AI").
+            - altText: one sentence describing the graphic for screen readers.
+            Facts rules (a post that breaks them is blocked and nobody can publish it):
+            - Every name, number, date and link must come from the CONFIRMED FACTS. Never invent them.
+            - Do not write any percentage, statistic, ranking, count or year unless that exact figure is in the CONFIRMED FACTS. Do not round, convert, add up or estimate figures.
+            - If no confirmed figure fits, write the post with no numbers at all. A short post without a statistic is better than one with a guessed number.
+            - Do not add "engagement" style claims such as "X%% faster" or "thousands of students".
+            - Background passages may add context but no new numbers or dates.
+            Return ONLY a JSON object: {"headline": ..., "summary": ..., "body": ..., "cta": ..., "altText": ...}
+            """.formatted(code, DATA_RULE, name, code);
+    }
+
     /** The audience answer is a list when several were picked, a string for one post. */
     public static String audienceText(Object audience) {
         if (audience instanceof List<?> l) return String.join(", ", l.stream().map(String::valueOf).toList());

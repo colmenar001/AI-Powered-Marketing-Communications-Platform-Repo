@@ -16,7 +16,7 @@ class AdminOnlyTest {
     private final Session approver = new Session(2, "approver@gannon.edu", "Approver", "APPROVER");
 
     @Test void facultyCannotAddATemplate() {
-        assertEquals(403, assertThrows(ApiException.class, () -> c.addTemplate(faculty, new CatalogController.TemplateBody("X", "website", 1200, 630, null, null))).status());
+        assertEquals(403, assertThrows(ApiException.class, () -> c.addTemplate(faculty, new CatalogController.TemplateBody("X", "website", 1200, 630, null, null, null, null, null, null, null, null))).status());
     }
 
     @Test void approverCannotEditTheKnowledgeBase() {

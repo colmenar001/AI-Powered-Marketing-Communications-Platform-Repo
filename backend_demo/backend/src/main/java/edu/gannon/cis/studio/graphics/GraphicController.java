@@ -34,7 +34,7 @@ public class GraphicController {
     /** Also used by the public news API for published posts. */
     public byte[] render(long requestId) throws Exception {
         var rows = db.queryForList("""
-            SELECT t.name, t.width, t.height,
+            SELECT t.name, t.width, t.height, t.layout, t.bg_color, t.accent_color, t.text_color, t.footer_text, t.photo_shape,
                    coalesce(nullif(r.graphic_headline, ''), (SELECT headline FROM draft WHERE request_id = r.id ORDER BY version DESC LIMIT 1), '') AS headline
             FROM content_request r JOIN graphic_template t ON t.id = r.template WHERE r.id = ?""", requestId);
         if (rows.isEmpty()) throw ApiException.notFound("Request not found.");
@@ -42,7 +42,7 @@ public class GraphicController {
         byte[] photo = null;
         var photos = db.queryForList("SELECT file_path FROM document WHERE request_id = ? AND lower(file_name) ~ '\\.(jpe?g|png)$' ORDER BY id LIMIT 1", String.class, requestId);
         if (!photos.isEmpty()) photo = Files.readAllBytes(Path.of(photos.get(0)));
-        return renderer.render((String) r.get("name"), (String) r.get("headline"), photo, ((Number) r.get("width")).intValue(), ((Number) r.get("height")).intValue());
+        return renderer.render(TemplateSpec.fromRow(r), (String) r.get("headline"), photo);
     }
 
     public static ResponseEntity<byte[]> png(byte[] bytes, String name) {
