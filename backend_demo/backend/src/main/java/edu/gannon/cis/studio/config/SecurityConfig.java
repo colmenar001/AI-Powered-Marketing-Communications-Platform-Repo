@@ -43,6 +43,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/departments", "/api/templates", "/api/kb", "/api/academic-calendar", "/api/clubs").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/templates/*", "/api/kb/*", "/api/academic-calendar/*", "/api/clubs/*").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/templates/*", "/api/kb/*", "/api/academic-calendar/*", "/api/clubs/*").hasRole("ADMIN")
+                // Template system (FR-3): layouts, where they apply, and the brand kit are Admin-only to change.
+                .requestMatchers(HttpMethod.POST, "/api/layouts", "/api/brand-kit/logo").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/layouts/*", "/api/layouts/*/assignments", "/api/brand-kit").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/layouts/*").hasRole("ADMIN")
                 // Report numbers: Approvers (their department) and Admins (everything). Faculty get 403.
                 .requestMatchers(HttpMethod.GET, "/api/reports/**").hasAnyRole("APPROVER", "ADMIN")
                 .anyRequest().authenticated())

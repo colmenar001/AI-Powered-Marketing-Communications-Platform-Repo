@@ -19,6 +19,7 @@ import edu.gannon.cis.studio.document.PdfReader;
 import edu.gannon.cis.studio.factcheck.FactChecker;
 import edu.gannon.cis.studio.security.AuditLog;
 import edu.gannon.cis.studio.security.Redactor;
+import edu.gannon.cis.studio.template.TemplateService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
@@ -40,7 +41,8 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class RequestService {
-    public record Meta(Map<String, Object> answers, List<String> channels, Integer template, String headline) {}
+    /** layoutId: the generated layout picked in step 2 (template system). template: the older graphic_template id. */
+    public record Meta(Map<String, Object> answers, List<String> channels, Integer template, String headline, Long layoutId) {}
     public record FactIn(String key, String value, Boolean confirmed, String source) {}
     public record ArticleIn(String headline, String summary, String body, String cta, String altText) {}
 
@@ -63,13 +65,15 @@ public class RequestService {
     private final AuditLog audit;
     private final VirusScanner scanner;
     private final NotificationService notifier;
+    private final TemplateService templates;
     @org.springframework.beans.factory.annotation.Value("${studio.clamav.required:false}") private boolean scanRequired;
 
     public RequestService(JdbcTemplate db, ObjectMapper mapper, FileStorage storage, PdfReader pdf, OfficeTextReader office, Redactor redactor,
                           ClaudeClient claude, ClaudeRateLimiter limiter, FactChecker checker, AuditLog audit,
-                          VirusScanner scanner, NotificationService notifier) {
+                          VirusScanner scanner, NotificationService notifier, TemplateService templates) {
         this.db = db; this.mapper = mapper; this.storage = storage; this.pdf = pdf; this.office = office; this.redactor = redactor;
         this.claude = claude; this.limiter = limiter; this.checker = checker; this.audit = audit; this.scanner = scanner; this.notifier = notifier;
+        this.templates = templates;
     }
 
     private List<String> readPages(String ext, byte[] bytes) {
@@ -115,17 +119,29 @@ public class RequestService {
 
         Map<String, Object> answers = meta.answers() == null ? Map.of() : meta.answers();
         audiencesOf(answers);   // rejects more than 3 audiences before anything is saved
-        long template = meta.template() == null ? 1 : meta.template();
         String channel = meta.channels() == null || meta.channels().isEmpty() ? "website" : meta.channels().get(0);
         if (!Set.of("website", "instagram").contains(channel)) throw ApiException.badRequest("That channel is not available yet. Pick Website or Instagram.");
+        Long layoutId = meta.layoutId();
+        if (layoutId != null) {
+            // Template system: the layout must be active, for this channel's format, and shared or this department's.
+            Integer ok = db.queryForObject("SELECT count(*) FROM layout l JOIN channel_format f ON f.code = l.format_code WHERE l.id = ? AND l.status = 'active' AND f.channel = ? " +
+                "AND (l.department_id IS NULL OR l.department_id = coalesce((SELECT department_id FROM app_user WHERE id = ?), 1))", Integer.class, layoutId, channel, user.userId());
+            if (ok == null || ok == 0) throw ApiException.badRequest("That layout is not available for " + channel + ". Pick another one.");
+        }
+        // content_request.template still points at a graphic_template row (older requests render from it). With a layout,
+        // any active template for the channel satisfies the column; the design itself comes from the layout.
+        Long template = meta.template() == null ? null : meta.template().longValue();
+        if (template == null && layoutId != null)
+            template = db.query("SELECT id FROM graphic_template WHERE active AND channel = ? ORDER BY id LIMIT 1", rs -> rs.next() ? rs.getLong(1) : null, channel);
+        if (template == null) template = 1L;
         Integer known = db.queryForObject("SELECT count(*) FROM graphic_template WHERE id = ? AND active AND channel = ?", Integer.class, template, channel);
-        if (known == null || known == 0) throw ApiException.badRequest("That graphic template is not available for " + channel + ". Pick another one.");
+        if ((known == null || known == 0) && layoutId == null) throw ApiException.badRequest("That graphic template is not available for " + channel + ". Pick another one.");
         Long club = clubOf(answers);
         Long id = db.queryForObject(
-            "INSERT INTO content_request (owner_id, content_type, channel, answers, template, graphic_headline, department_id, destination, club_id) " +
-            "VALUES (?, ?, ?, ?, ?, ?, coalesce((SELECT department_id FROM app_user WHERE id = ?), 1), ?, ?) RETURNING id",
+            "INSERT INTO content_request (owner_id, content_type, channel, answers, template, graphic_headline, department_id, destination, club_id, layout_id) " +
+            "VALUES (?, ?, ?, ?, ?, ?, coalesce((SELECT department_id FROM app_user WHERE id = ?), 1), ?, ?, ?) RETURNING id",
             Long.class, user.userId(), String.valueOf(answers.getOrDefault("type", "Research paper")), channel,
-            mapper.writeValueAsString(answers), template, meta.headline(), user.userId(), destinationOf(answers), club);
+            mapper.writeValueAsString(answers), template, meta.headline(), user.userId(), destinationOf(answers), club, layoutId);
         db.update("UPDATE content_request SET group_id = id WHERE id = ?", id);
 
         String paperName = paper.getOriginalFilename();
@@ -248,6 +264,7 @@ public class RequestService {
             db.update("UPDATE content_request SET status = 'Needs review', audience = ?, answers = ?, updated_at = now(), last_trace = ? WHERE id = ?",
                 audiences.get(i).isEmpty() ? null : audiences.get(i), mapper.writeValueAsString(mine), mapper.writeValueAsString(t.steps()), rid);
             audit.log(user.email(), "DRAFT_CREATED", "request " + rid + (audiences.get(i).isEmpty() ? "" : ", audience " + audiences.get(i)));
+            designFor(rid, user.email());
         }
         return dto(id);
     }
@@ -266,8 +283,8 @@ public class RequestService {
     /** A sibling post for another audience: same owner, facts and source files, its own draft and approval. */
     private long copyRequest(long sourceId) {
         Long nid = db.queryForObject(
-            "INSERT INTO content_request (owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace, club_id) " +
-            "SELECT owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace, club_id FROM content_request WHERE id = ? RETURNING id",
+            "INSERT INTO content_request (owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace, club_id, layout_id) " +
+            "SELECT owner_id, title, content_type, channel, answers, template, graphic_headline, department_id, destination, group_id, last_trace, club_id, layout_id FROM content_request WHERE id = ? RETURNING id",
             Long.class, sourceId);
         db.update("INSERT INTO key_fact (request_id, position, fact_key, fact_value, source, confirmed) SELECT ?, position, fact_key, fact_value, source, confirmed FROM key_fact WHERE request_id = ?", nid, sourceId);
         db.update("INSERT INTO document (request_id, file_name, file_path, content_type, size_bytes, scan_result, page_count, scrubbed_text, pages_json, removed_count) " +
@@ -290,6 +307,8 @@ public class RequestService {
         Map<String, Object> req = own(user, id);
         if (!Set.of("Needs review", "Sent back").contains(req.get("status"))) throw ApiException.conflict("This request was already submitted.");
         if (blocked(latestDraftId(id))) throw ApiException.conflict("Fix the red sentence or blocking issue before submitting.");
+        designFor(id, user.email());
+        if (templates.blocked(id)) throw ApiException.conflict("Fix the blocking issue on the graphic (see its checks) before submitting.");
         if ("personal".equals(req.get("destination"))) {
             // A faculty member's own accounts need no approval. Official department and college pages always do.
             db.update("UPDATE content_request SET status = 'Approved', comment = 'For your own accounts: no approval needed.', updated_at = now() WHERE id = ?", id);
@@ -312,6 +331,8 @@ public class RequestService {
         if (((Number) req.get("owner_id")).longValue() == user.userId()) throw ApiException.forbidden("Nobody can approve their own request.");
         long draftId = latestDraftId(id);
         if (blocked(draftId)) throw ApiException.conflict("Approval blocked: a claim contradicts the source.");
+        designFor(id, user.email());
+        if (templates.blocked(id)) throw ApiException.conflict("Approval blocked: the graphic has a blocking issue.");
         String fp = fingerprint(draftId);
         trace.step("Fingerprint the approved version", "SHA-256", fp.substring(0, 16) + "…");
         db.update("INSERT INTO approval (request_id, draft_id, approver_id, decision, comment, fingerprint) VALUES (?, ?, ?, 'APPROVED', ?, ?)",
@@ -402,6 +423,7 @@ public class RequestService {
         d.put("answers", mapper.readValue((String) r.get("answers"), new TypeReference<Map<String, Object>>() {}));
         d.put("template", r.get("template"));
         d.put("templateName", r.get("template_name"));
+        d.put("layoutId", r.get("layout_id"));
         var spec = db.queryForList("SELECT name, width, height, layout, bg_color AS \"bgColor\", accent_color AS \"accentColor\", text_color AS \"textColor\", footer_text AS \"footerText\", photo_shape AS \"photoShape\" FROM graphic_template WHERE id = ?", r.get("template"));
         d.put("templateSpec", spec.isEmpty() ? null : spec.get(0));
         d.put("department", r.get("department_code"));
@@ -437,7 +459,8 @@ public class RequestService {
             }
             d.put("sentences", sentences);
             d.put("checks", db.queryForList("SELECT level, label FROM check_result WHERE draft_id = ? ORDER BY id", draftId));
-            d.put("blocked", blocked(draftId));
+            d.put("graphicChecks", templates.checksFor(id));
+            d.put("blocked", blocked(draftId) || templates.blocked(id));
             d.put("fingerprint", db.query("SELECT fingerprint FROM approval WHERE request_id = ? AND decision = 'APPROVED' ORDER BY id DESC LIMIT 1",
                 rs -> rs.next() ? rs.getString(1) : null, id));
         }
@@ -529,7 +552,17 @@ public class RequestService {
     private String fingerprint(long draftId) throws Exception {
         var a = db.queryForMap("SELECT headline, summary, body, cta, coalesce(alt_text, '') AS alt FROM draft WHERE id = ?", draftId);
         String s = a.get("headline") + "\n" + a.get("summary") + "\n" + a.get("body") + "\n" + a.get("cta") + "\n" + a.get("alt");
+        // The graphic is part of what gets approved: a design change after approval means approval again.
+        Long requestId = db.query("SELECT request_id FROM draft WHERE id = ?", rs -> rs.next() ? rs.getLong(1) : null, draftId);
+        String design = requestId == null ? null : templates.documentHash(requestId);
+        if (design != null) s += "\n" + design;
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Creates or refreshes a request's saved design (template system). A design problem never stops the article itself. */
+    private void designFor(long id, String by) {
+        try { templates.ensureInstance(id, by); }
+        catch (Exception e) { audit.log(by, "DESIGN_ERROR", "request " + id + ": " + e.getMessage()); }
     }
 
     /** "Efficient AI Models" -> "efficient | ai | models" for to_tsquery (matches any word). */

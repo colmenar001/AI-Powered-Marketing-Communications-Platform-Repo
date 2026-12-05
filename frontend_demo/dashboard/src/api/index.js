@@ -18,9 +18,9 @@ const live = {
   listRequests: () => unwrap(client.get('/api/requests')),
   suggestions: () => unwrap(client.get('/api/suggestions')).catch(() => []),
   getRequest: (id) => unwrap(client.get(`/api/requests/${id}`)),
-  createRequest: ({ answers, channels, template, headline, files }) => {
+  createRequest: ({ answers, channels, template, headline, files, layoutId }) => {
     const data = new FormData(); // multipart upload, as Spring Boot expects
-    data.append('meta', new Blob([JSON.stringify({ answers, channels, template, headline })], { type: 'application/json' }));
+    data.append('meta', new Blob([JSON.stringify({ answers, channels, template, headline, layoutId })], { type: 'application/json' }));
     (files || []).forEach((f) => data.append('files', f));
     return unwrap(client.post('/api/requests', data));
   },
@@ -52,6 +52,22 @@ const live = {
   updateKb: (id, e) => unwrap(client.put(`/api/kb/${id}`, e)),
   deleteKb: (id) => unwrap(client.delete(`/api/kb/${id}`)),
   chat: (messages) => unwrap(client.post('/api/chat', { messages })).then((r) => r.reply),
+  // Template system (FR-3): generated layouts, the graphic editor, and the Admin's layouts and brand kit.
+  templateOptions: () => unwrap(client.get('/api/template-options')),
+  suggestLayouts: (params) => unwrap(client.get('/api/layouts/suggest', { params })),
+  getDesign: (id, reset = false) => unwrap(client.get(`/api/requests/${id}/design`, { params: { reset } })),
+  designVariant: (id, photoCount, family) => unwrap(client.get(`/api/requests/${id}/design/variant`, { params: { photoCount, family: family || undefined } })),
+  saveDesign: (id, document) => unwrap(client.put(`/api/requests/${id}/design`, document)),
+  addDesignPhoto: (id, file) => { const d = new FormData(); d.append('file', file); return unwrap(client.post(`/api/requests/${id}/design/photos`, d)); },
+  assetBlob: (id) => client.get(`/api/assets/${id}`, { responseType: 'blob' }).then((r) => r.data),
+  listLayouts: (all = false) => unwrap(client.get('/api/layouts', { params: { all } })),
+  addLayout: (b) => unwrap(client.post('/api/layouts', b)),
+  updateLayout: (id, b) => unwrap(client.put(`/api/layouts/${id}`, b)),
+  retireLayout: (id) => unwrap(client.delete(`/api/layouts/${id}`)),
+  assignLayout: (id, rows) => unwrap(client.put(`/api/layouts/${id}/assignments`, rows)),
+  getBrandKit: () => unwrap(client.get('/api/brand-kit')),
+  saveBrandKit: (b) => unwrap(client.put('/api/brand-kit', b)),
+  uploadLogo: (variant, file) => { const d = new FormData(); d.append('file', file); return unwrap(client.post('/api/brand-kit/logo', d, { params: { variant } })); },
   health: () => unwrap(client.get('/actuator/health')).then((h) => ({ api: h.status, database: h.components?.db?.status || 'UNKNOWN', claude: 'UNKNOWN', mode: 'live' })),
 };
 

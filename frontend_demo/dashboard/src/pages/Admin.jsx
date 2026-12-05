@@ -3,6 +3,8 @@ import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, Tab, Table, TableBody
 import PageHeader from '../components/PageHeader';
 import TemplateCanvas, { LAYOUTS, TemplateThumb, withDefaults } from '../components/TemplateCanvas';
 import { api } from '../api';
+import BrandKitForm from '../components/admin/BrandKitForm';
+import LayoutManager from '../components/admin/LayoutManager';
 
 const CHANNELS = [
   { v: 'website', label: 'Website', w: 1200, h: 630 },
@@ -224,12 +226,12 @@ export default function Admin() {
   const [error, setError] = useState('');
   return (
     <>
-      <PageHeader eyebrow="Admin" title="Templates," accent="Clubs & Departments" subtitle="Keep the graphic templates, student clubs and departments up to date. Changes apply to every post made afterwards." />
+      <PageHeader eyebrow="Admin" title="Templates," accent="Brand & Departments" subtitle="Keep the layouts, brand kit, student clubs and departments up to date. Changes apply to every post made afterwards; finished posts keep their own design." />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       <Tabs value={tab} onChange={(_, v) => { setError(''); setTab(v); }} sx={{ mb: 3 }}>
-        <Tab label="Graphic templates" /><Tab label="Clubs" /><Tab label="Departments" />
+        <Tab label="Layouts" /><Tab label="Brand kit" /><Tab label="Older templates" /><Tab label="Clubs" /><Tab label="Departments" />
       </Tabs>
-      <Box>{tab === 0 ? <Templates onError={setError} /> : tab === 1 ? <Clubs onError={setError} /> : <Departments onError={setError} />}</Box>
+      <Box>{tab === 0 ? <LayoutManager onError={setError} /> : tab === 1 ? <BrandKitForm onError={setError} /> : tab === 2 ? <Templates onError={setError} /> : tab === 3 ? <Clubs onError={setError} /> : <Departments onError={setError} />}</Box>
     </>
   );
 }
