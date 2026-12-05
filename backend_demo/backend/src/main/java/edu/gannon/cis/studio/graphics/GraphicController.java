@@ -3,6 +3,7 @@ package edu.gannon.cis.studio.graphics;
 import edu.gannon.cis.studio.auth.Session;
 import edu.gannon.cis.studio.common.ApiException;
 import edu.gannon.cis.studio.request.RequestService;
+import edu.gannon.cis.studio.template.TemplateService;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -20,9 +21,10 @@ public class GraphicController {
     private final JdbcTemplate db;
     private final RequestService requests;
     private final GraphicRenderer renderer;
+    private final TemplateService templates;
 
-    public GraphicController(JdbcTemplate db, RequestService requests, GraphicRenderer renderer) {
-        this.db = db; this.requests = requests; this.renderer = renderer;
+    public GraphicController(JdbcTemplate db, RequestService requests, GraphicRenderer renderer, TemplateService templates) {
+        this.db = db; this.requests = requests; this.renderer = renderer; this.templates = templates;
     }
 
     @GetMapping("/api/requests/{id}/graphic.png")
@@ -31,8 +33,15 @@ public class GraphicController {
         return png(render(id), "request-" + id + "-graphic.png");
     }
 
-    /** Also used by the public news API for published posts. */
+    /**
+     * Also used by the public news API for published posts. Requests made with the template system (FR-3) render their
+     * saved design; older requests keep using their graphic_template row.
+     */
     public byte[] render(long requestId) throws Exception {
+        if (templates.usesDesign(requestId)) {
+            byte[] png = templates.renderPng(requestId);
+            if (png != null) return png;
+        }
         var rows = db.queryForList("""
             SELECT t.name, t.width, t.height, t.layout, t.bg_color, t.accent_color, t.text_color, t.footer_text, t.photo_shape,
                    coalesce(nullif(r.graphic_headline, ''), (SELECT headline FROM draft WHERE request_id = r.id ORDER BY version DESC LIMIT 1), '') AS headline

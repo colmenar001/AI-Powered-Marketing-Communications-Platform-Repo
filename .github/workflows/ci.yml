@@ -39,6 +39,10 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
+    # gitleaks reads the list of commits in a pull request, so the token needs pull-request read access too.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

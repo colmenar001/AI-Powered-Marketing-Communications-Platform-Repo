@@ -10,6 +10,7 @@ import TracePanel from '../components/TracePanel';
 import NewsPreview from '../components/NewsPreview';
 import ServerGraphic from '../components/ServerGraphic';
 import PostKit from '../components/PostKit';
+import TemplateEditor from '../components/template/TemplateEditor';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { brand, fonts } from '../theme';
@@ -127,11 +128,19 @@ export default function Request() {
                   <Typography fontSize={12} color="text.secondary">Saving creates a new version, and only the changed sentences are checked again.</Typography>
                 </Stack>
               )}
-              {tab === 1 && (
+              {tab === 1 && r.layoutId && (
+                <Stack spacing={2}>
+                  {/* Template system (FR-3): the generated design, editable here; the server re-checks and renders it. */}
+                  <TemplateEditor request={r} onSaved={() => api.getRequest(r.requestId).then(setR).catch(() => {})} />
+                  <TextField id="alt" label="Alt text (read by screen readers)" value={draft.altText || ''} onChange={(e) => setDraft({ ...draft, altText: e.target.value })} fullWidth multiline
+                    helperText="Describe the photo and the headline. Saved with the article text (Save and re-check)." />
+                </Stack>
+              )}
+              {tab === 1 && !r.layoutId && (
                 <Stack spacing={1.5}>
                   <ServerGraphic request={r} version={r.version} />
                   <TextField id="alt" label="Alt text (read by screen readers)" value={draft.altText || ''} onChange={(e) => setDraft({ ...draft, altText: e.target.value })} fullWidth multiline />
-                  <Typography fontSize={12} color="text.secondary">Rendered by the server at {r.channel === 'instagram' ? '1080 × 1080' : '1200 × 630'} px. Logo bar, colors and fonts locked.</Typography>
+                  <Typography fontSize={12} color="text.secondary">Rendered by the server at {r.templateSpec ? `${r.templateSpec.width} × ${r.templateSpec.height}` : r.channel === 'instagram' ? '1080 × 1080' : '1200 × 630'} px from an older template. Logo bar, colors and fonts locked.</Typography>
                   <Button variant="outlined" sx={{ alignSelf: 'flex-start' }} onClick={() => run('png', async () => {
                     const blob = await api.graphicPng(r.requestId);
                     const a = document.createElement('a');
@@ -155,13 +164,14 @@ export default function Request() {
                   <Button variant="outlined" color="inherit" onClick={() => { setTab(0); setEditing(true); }}>Edit text</Button>
                   <Button variant="outlined" color="inherit" onClick={() => setToast('In the full system, this asks Claude for a new version with the same facts and rules.')}>Rewrite with a different angle</Button>
                   <Button variant="contained" size="large" disabled={r.blocked || !!busy} onClick={() => run('submit', () => api.submit(r.requestId), personal ? 'Ready to post. No approval needed.' : 'Sent to the Approver', personal ? undefined : () => navigate('/'))}>{personal ? 'Finish (no approval needed)' : 'Submit for approval'}</Button>
-                  {r.blocked && <Typography fontSize={13} color="error.main" fontWeight={700}>Fix the red sentence to submit</Typography>}
+                  {r.blocked && <Typography fontSize={13} color="error.main" fontWeight={700}>Fix the blocking issue (a red sentence or the graphic's checks) to submit</Typography>}
                 </>
               )}
             </Stack>
           </Paper>
           <Stack spacing={3} sx={{ minWidth: 0 }}>
-            <Paper sx={{ p: 2.5 }}><ChecksList checks={r.checks} /></Paper>
+            <Paper sx={{ p: 2.5 }}><ChecksList checks={r.checks} title="Article checks" /></Paper>
+            {r.layoutId && r.graphicChecks?.length > 0 && <Paper sx={{ p: 2.5 }}><ChecksList checks={r.graphicChecks} title="Graphic checks" /></Paper>}
             <TracePanel trace={r.trace} animate={!!state?.fresh} />
           </Stack>
         </Box>
@@ -193,7 +203,12 @@ export default function Request() {
               <Legend />
               <Box sx={{ mt: 1.5 }}><SentenceView sentences={r.sentences || []} selected={sel} onSelect={setSel} /></Box>
             </Paper>
-            <Paper sx={{ p: 2.5 }}><ChecksList checks={r.checks || []} /></Paper>
+            <Paper sx={{ p: 2.5 }}><ChecksList checks={r.checks || []} title="Article checks" /></Paper>
+            <Paper sx={{ p: 2.5 }}>
+              <Typography variant="h6" sx={{ mb: 1.5 }}>{r.channel === 'instagram' ? 'Post image' : 'Header image'}</Typography>
+              <ServerGraphic request={r} version={r.version} />
+              {r.graphicChecks?.length > 0 && <Box sx={{ mt: 2 }}><ChecksList checks={r.graphicChecks} title="Graphic checks" /></Box>}
+            </Paper>
             <Paper sx={{ p: 2.5 }}>
               <TextField id="comment" label="Comments to the faculty member (optional)" value={comment} onChange={(e) => setComment(e.target.value)} fullWidth multiline minRows={2} />
               <Stack direction="row" spacing={1.5} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>

@@ -36,24 +36,30 @@ function open(element, role = 'FACULTY', path = '/x', route = '/x') {
 describe('every page opens without crashing', () => {
   afterEach(() => sessionStorage.clear());
 
-  it('New request: channels, then the template step once the templates have loaded', async () => {
+  it('New request: channels, then the layout step with three generated layouts', async () => {
     open(<NewRequest />);
     expect(await screen.findByText(/Share This/i)).toBeInTheDocument();
     expect(screen.getByText('Instagram')).toBeInTheDocument();
     const next = () => fireEvent.click(screen.getByRole('button', { name: /^continue/i }));
-    next(); next();   // channels -> questions -> template
-    expect(await screen.findByText(/Upload photo/i)).toBeInTheDocument();
-    // The picker lists the templates the server returned for the chosen channel (Website by default).
-    expect((await screen.findAllByText('Research Spotlight')).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Instagram Spotlight')).not.toBeInTheDocument();
+    next(); next();   // channels -> questions -> layout
+    expect(await screen.findByText(/Pick a layout/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add a photo/i })).toBeInTheDocument();
+    // Industry and alumni use the faculty style, which ranks the Editorial family first.
+    expect(await screen.findByText('Best match')).toBeInTheDocument();
+    expect((await screen.findAllByText('Editorial')).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('img', { name: /layout preview/i }).length).toBeGreaterThanOrEqual(3);
   });
-  it('New request: choosing Instagram switches to the Instagram templates', async () => {
+  it('New request: Instagram layouts are square and audience changes the first suggestion', async () => {
     open(<NewRequest />);
     fireEvent.click(await screen.findByText('Instagram'));
-    const next = () => fireEvent.click(screen.getByRole('button', { name: /^continue/i }));
-    next(); next();
-    expect((await screen.findAllByText('Instagram Spotlight')).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Research Spotlight')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^continue/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Industry and alumni/i }));   // remove the default
+    fireEvent.click(screen.getByRole('button', { name: /High school students/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^continue/i }));
+    expect(await screen.findByText(/1080 × 1080 px/)).toBeInTheDocument();
+    // High school students see the Crimson type-led family first.
+    const first = (await screen.findAllByRole('button', { pressed: true })).find((b) => /Crimson type-led/.test(b.textContent));
+    expect(first).toBeTruthy();
   });
   it('Home', async () => { open(<Home />); expect(await screen.findByText(/Efficient Model Compression/i)).toBeInTheDocument(); });
   it('A request page', async () => {
@@ -63,7 +69,24 @@ describe('every page opens without crashing', () => {
     expect(await screen.findByText(new RegExp(`Request #${first.requestId}`, 'i'))).toBeInTheDocument();
   });
   it('Approvals', async () => { open(<Approvals />, 'APPROVER'); expect(await screen.findByText(/Review/i)).toBeInTheDocument(); });
-  it('Admin templates', async () => { open(<Admin />, 'ADMIN'); expect(await screen.findByText(/Add a template/i)).toBeInTheDocument(); expect((await screen.findAllByText('Research Spotlight')).length).toBeGreaterThan(0); });
+  it('Admin layouts and older templates', async () => {
+    open(<Admin />, 'ADMIN');
+    expect(await screen.findByRole('tab', { name: /Instagram \(12\)/ })).toBeInTheDocument();
+    expect((await screen.findAllByText('Full-bleed photo')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Older templates' }));
+    expect(await screen.findByText(/Add a template/i)).toBeInTheDocument();
+    expect((await screen.findAllByText('Research Spotlight')).length).toBeGreaterThan(0);
+  });
+  it('Admin brand kit: contrast pairs are checked live', async () => {
+    open(<Admin />, 'ADMIN');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Brand kit' }));
+    expect(await screen.findByText('White text on primary')).toBeInTheDocument();
+    expect(screen.queryAllByText('Fail')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Accent (gold)'), { target: { value: '#FFFFFF' } });
+    fireEvent.change(screen.getByLabelText('Text on primary'), { target: { value: '#B0B0B0' } });
+    expect(screen.getAllByText('Fail').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Save brand kit' })).toBeDisabled();
+  });
   it('Calendar: summary, the Coming up list with sample posts, and the channel filter', async () => {
     open(<Calendar />);
     expect(await screen.findByText('Coming up', { selector: 'p' })).toBeInTheDocument();

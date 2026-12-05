@@ -1,6 +1,8 @@
 // Sample data shaped like the API contract. Used while VITE_USE_MOCK=true.
 // Placeholder paper, names and dates come from the Final System Design mockups.
 
+import { createTemplateMock } from './mockTemplates';
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString();
@@ -144,6 +146,9 @@ const find = (id) => {
 };
 const copy = (r) => JSON.parse(JSON.stringify(r));
 
+// Template system (FR-3) in demo mode: same shapes as TemplateController / LayoutAdminController.
+const tm = createTemplateMock({ find, wait });
+
 async function sha256(text) {
   try {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -178,11 +183,11 @@ export const mock = {
   async getRequest(id) { await wait(150); return copy(find(id)); },
 
   // Step 4: upload files -> scan, extract text, scrub student data, find key facts
-  async createRequest({ answers, channels, template, headline, files, owner }) {
+  async createRequest({ answers, channels, template, headline, files, owner, layoutId }) {
     await wait(1400);
     const r = {
       requestId: nextId++, title: 'Efficient Model Compression for Edge AI', contentType: answers.type, channel: channels[0],
-      answers, template, templateName: templateSpec(template)?.name, templateSpec: templateSpec(template), graphicHeadline: headline, owner, status: 'Draft', updatedAt: now(),
+      answers, template, templateName: templateSpec(template)?.name, templateSpec: templateSpec(template), graphicHeadline: headline, owner, status: 'Draft', updatedAt: now(), layoutId: layoutId || null,
       department: 'CIS', destination: answers.destination === 'My own accounts' ? 'personal' : 'official', siblings: [],
       files: (files?.length ? files : SAMPLE_FILES).map((f) => ({ name: f.name, size: f.size, scan: 'clean' })),
       privacy: { removed: 2, note: '1 student ID and 1 student email were found in the acknowledgments and removed before anything was sent to the AI.' },
@@ -195,6 +200,8 @@ export const mock = {
         { step: 'Find key facts', tech: 'Fact extractor', ms: 34, detail: '5 facts saved to KEY_FACT for you to confirm' },
       ],
     };
+    // Photos for the graphic (0 to 3) become image assets, like image_asset rows on the server.
+    r.photoAssets = (files || []).filter((f) => /\.(jpe?g|png)$/i.test(f.name || '')).map((f) => tm.addAsset(f, r.requestId));
     store.push(r);
     return copy(r);
   },
@@ -233,6 +240,8 @@ export const mock = {
     r.siblings = sibs.map((c) => ({ requestId: c.requestId, audience: c.audience, status: c.status }));
     sibs.forEach((c) => { c.siblings = [r, ...sibs.filter((x) => x !== c)].map((x) => ({ requestId: x.requestId, audience: x.audience, status: x.status })); });
     runChecks(r); sibs.forEach(runChecks);
+    // Each audience's post gets its own generated design (same layout, styled for that audience).
+    [r, ...sibs].forEach((x) => { if (tm.ensureDesign(x)) x.blocked = x.blocked || x.graphicChecks.some((c) => c.level === 'block'); });
     return copy(r);
   },
 
@@ -247,6 +256,7 @@ export const mock = {
       { step: 'Re-check changed sentences', tech: 'Fact-check engine', ms: 33, detail: 'Only the edited sentences' },
     ];
     runChecks(r);
+    if (tm.ensureDesign(r)) r.blocked = r.blocked || r.graphicChecks.some((c) => c.level === 'block');
     return copy(r);
   },
 
@@ -362,4 +372,7 @@ export const mock = {
   async deleteKb(id) { await wait(150); kbRows.splice(kbRows.findIndex((y) => y.id === id), 1); return { id, deleted: true }; },
 
   async health() { await wait(250); return { api: 'UP', database: 'UP', claude: 'UP', mode: 'mock' }; },
+
+  // ---------- template system (FR-3) ----------
+  ...tm.api,
 };

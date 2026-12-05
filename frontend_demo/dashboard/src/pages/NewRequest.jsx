@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Alert, Box, Button, Checkbox, Chip, IconButton, LinearProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, IconButton, LinearProgress, MenuItem, Paper, Skeleton, Stack, TextField, Typography } from '@mui/material';
 import LanguageIcon from '@mui/icons-material/Language';
 import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined';
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline';
@@ -15,7 +15,8 @@ import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternate
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import PageHeader from '../components/PageHeader';
 import StepBar from '../components/StepBar';
-import TemplateCanvas, { TemplateThumb } from '../components/TemplateCanvas';
+import TemplateRenderer from '../components/template/TemplateRenderer';
+import LayoutPicker from '../components/template/LayoutPicker';
 import TracePanel from '../components/TracePanel';
 import { api, USE_MOCK } from '../api';
 import { SAMPLE_FILES } from '../api/mock';
@@ -25,15 +26,15 @@ import { brand, fonts } from '../theme';
 
 const CHANNELS = [
   { id: 'website', name: 'Website', d: 'News article on the CIS News site', icon: <LanguageIcon />, live: true,
-    gets: ['Headline, summary and full article', 'Header graphic made from a template', 'Published on the CIS News site after approval'] },
+    gets: ['Headline, summary and full article', 'Header graphic generated from a Gannon layout', 'Published on the CIS News site after approval'] },
   { id: 'instagram', name: 'Instagram', d: 'Square graphic, caption and hashtags', icon: <PhotoCameraOutlinedIcon />, live: true,
-    gets: ['A ready-to-post graphic (PNG) from a template', 'A caption in the voice of the department', 'Hashtags, always included', 'One tap to copy, download or share. You post it yourself'] },
+    gets: ['A ready-to-post graphic (PNG) generated from a Gannon layout', 'A caption in the voice of the department', 'Hashtags, always included', 'One tap to copy, download or share. You post it yourself'] },
   { id: 'linkedin', name: 'LinkedIn & X', d: 'Professional post plus a short X version', icon: <WorkOutlineIcon /> },
   { id: 'handshake', name: 'Handshake', d: 'Event or opportunity listing for students', icon: <SchoolOutlinedIcon /> },
 ];
 
 const QUESTIONS = [
-  { key: 'type', label: 'What are you promoting?', opts: ['Research paper', 'Event or talk', 'Industry talk', 'Achievement', 'Course or major', 'Senior design project', 'Industry-sponsored project', 'AI-related project', 'Lab or research opening', 'Student project'] },
+  { key: 'type', label: 'What are you promoting?', opts: ['Research paper', 'Event or talk', 'Industry talk', 'Achievement', 'Course', 'Major or minor', 'Senior design project', 'Industry-sponsored project', 'AI-related project', 'Lab or research opening', 'Student project'] },
   { key: 'audience', label: 'Who is each post for? (pick up to 3, you get one tailored post per audience)', opts: ['College students', 'High school students', 'Faculty and staff', 'Industry and alumni', 'Parents'], multi: true, max: 3 },
   { key: 'destination', label: 'Where will this be posted?', opts: ['Official pages', 'My own accounts'], hint: 'Official department and college pages need approval. Posts for your own social media accounts do not.' },
   { key: 'goal', label: 'What should this post achieve?', opts: ['Share a finding', 'Get registrations', 'Celebrate', 'Recruit students', 'Raise awareness'] },
@@ -45,7 +46,7 @@ const CREATING = [
   'Searching the CIS knowledge base (faculty profile, program page, past posts)',
   'Checking for similar posts in the last 90 days',
   'Writing one Website article per audience within Gannon guidelines (Claude API)',
-  'Filling your template headline and photo crop',
+  'Filling your layout with the headline, facts and photos',
   'Fact-checking every sentence against your paper',
   'Checking brand, length and accessibility rules',
 ];
@@ -87,6 +88,25 @@ function Nav({ onBack, onNext, nextLabel = 'Continue', disabled, hint }) {
   );
 }
 
+// The selected layout, large, with the faculty member's own photos and headline.
+function PreviewBox({ doc, photoUrls, channel }) {
+  const ref = useRef(null);
+  const [w, setW] = useState(460);
+  useEffect(() => {
+    if (!ref.current || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.min(e.contentRect.width, channel === 'instagram' ? 460 : 640))));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [channel]);
+  return (
+    <Box ref={ref} sx={{ minWidth: 0 }}>
+      {doc ? <TemplateRenderer doc={doc} width={w} photoUrls={photoUrls} label="Selected layout preview" />
+        : <Skeleton variant="rectangular" width={w} height={channel === 'instagram' ? w : w * 0.525} />}
+      <Typography fontSize={12} color="text.secondary" sx={{ mt: 1 }}>{doc ? `${doc.format.width} × ${doc.format.height} px · sample details until your facts are confirmed` : 'Loading layouts…'}</Typography>
+    </Box>
+  );
+}
+
 export default function NewRequest() {
   const { user } = useAuth();
   const { state } = useLocation();
@@ -95,16 +115,15 @@ export default function NewRequest() {
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState({ type: state?.type || 'Research paper', audience: ['Industry and alumni'], destination: 'Official pages', goal: 'Share a finding', tone: 'Professional', media: 'Yes', focus: '' });
   const [channel, setChannel] = useState('website');   // one channel per request: website or instagram
-  const [allTemplates, setAllTemplates] = useState([]);   // whatever the server lists as active: as many as the Admin has added
-  const templates = allTemplates.filter((x) => x.channel === channel);
   const [clubs, setClubs] = useState([]);
   useEffect(() => { api.listClubs().then(setClubs).catch(() => {}); }, []);
-  const [template, setTemplate] = useState(1);   // a template id from the server
-  const selected = templates.find((x) => x.id === template);
+  // Template system (FR-3): the layout is generated from channel + source type + audience + goal + number of photos.
+  const [layoutId, setLayoutId] = useState(null);
+  const [candidates, setCandidates] = useState([]);
+  const chosenLayout = candidates.find((c) => c.layoutId === layoutId);
   const [headline, setHeadline] = useState('Smaller AI models, smarter edge devices');
-  const [photo, setPhoto] = useState(false);
-  const [photoFile, setPhotoFile] = useState(null);   // the real photo, uploaded with the other files
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [photos, setPhotos] = useState([]);   // up to 3 { file, url }: the photos for the graphic, uploaded with the other files
+  const photoUrls = photos.map((p) => p.url);
   const photoRef = useRef(null);
   const [files, setFiles] = useState([]);
   const [req, setReq] = useState(null);
@@ -115,11 +134,6 @@ export default function NewRequest() {
   const [over, setOver] = useState(false);   // a file is being dragged over the drop zone
   const needsGraphic = channel === 'instagram' || answers.media === 'Yes';   // Instagram always has a graphic
 
-  // Templates are managed by the Admin, so the picker shows whatever the server says is active.
-  useEffect(() => { api.listTemplates().then((t) => { if (t.length) setAllTemplates(t); }).catch(() => {}); }, []);
-  // Switching channel switches the template list; keep the choice only if it belongs to the new channel.
-  useEffect(() => { if (templates.length && !templates.some((x) => x.id === template)) setTemplate(templates[0].id); }, [channel, allTemplates]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const go = (n) => { setError(''); setStep(n); window.scrollTo({ top: 0 }); };
 
   const toggle = (q, v) => setAnswers((a) => {
@@ -129,15 +143,20 @@ export default function NewRequest() {
     return { ...a, [q.key]: on ? a[q.key].filter((x) => x !== v) : [...a[q.key], v] };
   });
 
-  const pickPhoto = async (f) => {
-    if (!f) return;
+  const addPhotos = async (list) => {
+    const room = 3 - photos.length;
+    if (room <= 0) { setError('A graphic holds up to 3 photos. Remove one to add another.'); return; }
     try {
-      const ready = await preparePhoto(f);   // applies the phone's rotation, converts to JPEG and shrinks large photos
-      setError(''); if (photoUrl) URL.revokeObjectURL(photoUrl);
-      setPhotoFile(ready); setPhotoUrl(URL.createObjectURL(ready)); setPhoto(true);
+      const ready = [];
+      for (const f of [...list].slice(0, room)) {
+        if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic)$/i.test(f.name)) continue;
+        const file = await preparePhoto(f);   // applies the phone's rotation, converts to JPEG and shrinks large photos
+        ready.push({ file, url: URL.createObjectURL(file) });
+      }
+      setError(''); setPhotos((p) => [...p, ...ready].slice(0, 3));
     } catch (e) { setError(e.message); }
   };
-  const clearPhoto = () => { if (photoUrl) URL.revokeObjectURL(photoUrl); setPhotoFile(null); setPhotoUrl(''); setPhoto(false); };
+  const removePhoto = (i) => setPhotos((p) => { URL.revokeObjectURL(p[i].url); return p.filter((_, j) => j !== i); });
 
   const addFiles = (list) => {
     const ok = [...list].filter((f) => /\.(pdf|docx|pptx|txt|jpe?g|png)$/i.test(f.name) && f.size <= 20 * 1024 * 1024);
@@ -155,8 +174,9 @@ export default function NewRequest() {
   const upload = async (useSample) => {
     setBusy(true); setError('');
     try {
-      const r = await api.createRequest({ answers: channel === 'instagram' ? { ...answers, media: 'Yes' } : answers, channels: [channel], template, headline, files: [...(useSample ? await sampleFiles() : files), ...(photoFile ? [photoFile] : [])], owner: user.email });
-      setReq(r); setFacts(r.facts); setPhoto(true);
+      const r = await api.createRequest({ answers: channel === 'instagram' ? { ...answers, media: 'Yes' } : answers, channels: [channel], headline,
+        layoutId: needsGraphic ? layoutId : null, files: [...(useSample ? await sampleFiles() : files), ...(needsGraphic ? photos.map((p) => p.file) : [])], owner: user.email });
+      setReq(r); setFacts(r.facts);
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
 
@@ -254,62 +274,45 @@ export default function NewRequest() {
 
       {step === 2 && (
         <Paper sx={{ p: { xs: 2.5, md: 3.5 } }}>
-          <PageHeader title="Choose and edit a" accent="Template" subtitle="The templates come from Gannon Marketing and are kept up to date by the Admin. You can change the photo and headline; the layout, colors and footer belong to the template." />
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 1.25, mb: 3 }}>
-            {templates.map((t, i) => (
-              <Box key={t.id} component="button" type="button" aria-pressed={template === t.id} onClick={() => setTemplate(t.id)}
-                sx={{ p: 0.75, border: `2px solid ${template === t.id ? brand.maroon : brand.line}`, bgcolor: '#fff', cursor: 'pointer', display: 'grid', gap: 0.5, font: 'inherit', fontSize: 11.5, textAlign: 'center', '&:focus-visible': { outline: `2px solid ${brand.maroon}`, outlineOffset: 2 } }}>
-                <TemplateThumb template={t} />{t.name}
-              </Box>
-            ))}
-          </Box>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1.4fr) minmax(0,1fr)' }, gap: 3 }}>
-            <Box sx={{ minWidth: 0 }}>
-              {selected ? <TemplateCanvas template={selected} maxWidth={selected.width <= selected.height * 1.3 ? 460 : undefined} headline={headline} photo={photoUrl || photo} />
-                : <Alert severity="warning">There is no template for this channel yet. Ask the Admin to add one.</Alert>}
-              <Typography fontSize={12} color="text.secondary" sx={{ mt: 1 }}>{selected ? `${selected.width} × ${selected.height} px · Footer and colors come from the template` : ''}</Typography>
-            </Box>
+          <PageHeader title="Choose your" accent="Layout" subtitle="These layouts are generated from your answers: what you are promoting, who it is for and what it should achieve. Each audience gets its own styled version, and you can edit everything after the post is written." />
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1.3fr) minmax(0,1fr)' }, gap: 3 }}>
+            <PreviewBox doc={chosenLayout?.document} photoUrls={photoUrls} channel={channel} />
             <Stack spacing={2}>
-              <TextField id="headline" label="Headline on graphic" value={headline} onChange={(e) => setHeadline(e.target.value.slice(0, 60))} helperText={`${headline.length} / 60 characters`} fullWidth />
-              {selected?.layout !== 'text-only' ? (
-                <Box>
-                  <input ref={photoRef} type="file" hidden accept="image/*" onChange={(e) => { pickPhoto(e.target.files[0]); e.target.value = ''; }} />
-                  <Box onClick={() => !photoFile && photoRef.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pickPhoto(e.dataTransfer.files[0]); }}
-                    sx={{ border: `2px dashed ${photoFile ? brand.maroon : '#b9b3ad'}`, borderRadius: 2, bgcolor: photoFile ? '#fff' : brand.band, p: 1.5, cursor: photoFile ? 'default' : 'pointer' }}>
-                    {photoFile ? (
-                      <Stack direction="row" spacing={1.5} alignItems="center">
-                        <Box component="img" src={photoUrl} alt="Your photo" sx={{ width: 64, height: 64, objectFit: 'cover', borderRadius: selected?.photoShape === 'square' ? 1.5 : '50%', border: `1px solid ${brand.line}` }} />
-                        <Box sx={{ flex: 1, minWidth: 0 }}>
-                          <Typography fontWeight={700} fontSize={14} noWrap>{photoFile.name}</Typography>
-                          <Typography fontSize={12} color="text.secondary">{kb(photoFile.size)} · ready</Typography>
-                        </Box>
-                        <Button size="small" color="inherit" onClick={() => photoRef.current?.click()}>Replace</Button>
-                        <IconButton size="small" aria-label="Remove photo" onClick={clearPhoto}><CloseIcon fontSize="small" /></IconButton>
-                      </Stack>
-                    ) : (
-                      <Stack alignItems="center" spacing={0.5} sx={{ py: 1.5, textAlign: 'center' }}>
-                        <AddPhotoAlternateOutlinedIcon sx={{ color: brand.maroon, fontSize: 30 }} />
-                        <Typography fontWeight={700} fontSize={14}>Upload photo (JPG or PNG)</Typography>
-                        <Typography fontSize={12} color="text.secondary">Choose from your device or drag it here. Phone photos work too.</Typography>
-                      </Stack>
-                    )}
-                  </Box>
-                  <Typography fontSize={12} color="text.secondary" sx={{ mt: 1 }}>{`Cropped to a ${selected?.photoShape === 'square' ? 'rounded square' : 'circle'} and sent with your other files. Without a photo the graphic keeps the dashed placeholder.`}</Typography>
+              <TextField id="headline" label="Headline on the graphic" value={headline} onChange={(e) => setHeadline(e.target.value.slice(0, 70))} helperText={`${headline.length} / 70 characters · the AI's headline replaces this once your post is written`} fullWidth />
+              <Box>
+                <Typography fontWeight={700} fontSize={14} sx={{ mb: 0.75 }}>Photos for the graphic ({photos.length} of 3)</Typography>
+                <input ref={photoRef} type="file" hidden multiple accept="image/*" onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+                <Box onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); addPhotos(e.dataTransfer.files); }}
+                  sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 1 }}>
+                  {photos.map((p, i) => (
+                    <Box key={p.url} sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1.5, overflow: 'hidden', border: `1px solid ${brand.line}` }}>
+                      <Box component="img" src={p.url} alt={`Photo ${i + 1}`} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      <IconButton size="small" aria-label={`Remove photo ${i + 1}`} onClick={() => removePhoto(i)} sx={{ position: 'absolute', top: 4, right: 4, bgcolor: 'rgba(255,255,255,.9)', '&:hover': { bgcolor: '#fff' } }}><CloseIcon fontSize="small" /></IconButton>
+                    </Box>
+                  ))}
+                  {photos.length < 3 && (
+                    <Box component="button" type="button" onClick={() => photoRef.current?.click()} aria-label="Add a photo"
+                      sx={{ aspectRatio: '1', border: `2px dashed ${brand.maroon}`, borderRadius: 1.5, bgcolor: brand.band, cursor: 'pointer', display: 'grid', placeItems: 'center', font: 'inherit', color: brand.maroon, '&:focus-visible': { outline: `3px solid ${brand.gold}` } }}>
+                      <Stack alignItems="center" spacing={0.25}><AddPhotoAlternateOutlinedIcon /><Typography fontSize={12.5} fontWeight={700}>Add photo</Typography></Stack>
+                    </Box>
+                  )}
                 </Box>
-              ) : <Alert severity="info">This template is text only, so no photo is used.</Alert>}
+                <Typography fontSize={12} color="text.secondary" sx={{ mt: 0.75 }}>0 to 3 photos (JPG or PNG; phone photos work too). The layout changes to fit how many you add. Use your own photos or ones you have permission to use.</Typography>
+              </Box>
               <Box sx={{ p: 2, bgcolor: brand.band, borderRadius: 2, borderLeft: `4px solid ${brand.gold}` }}>
                 <Typography fontFamily={fonts.heading} fontWeight={700} fontSize={14} sx={{ textTransform: 'uppercase', mb: 1 }}>Checklist for this graphic</Typography>
                 <Stack spacing={0.75}>
-                  <Req ok={!!selected}>Template chosen{selected ? `: ${selected.name}` : ''}</Req>
-                  <Req ok={!!selected}>{selected ? `Size ${selected.width} × ${selected.height} px` : 'Size set by the template'}</Req>
-                  <Req ok={headline.trim().length >= 5}>Headline of 5 to 60 characters ({headline.length})</Req>
-                  {selected?.layout !== 'text-only' && <Req ok={!!photoFile}>{photoFile ? 'Photo added' : 'Photo added (optional, a placeholder shows without one)'}</Req>}
-                  <Req ok>Colors and contrast checked by the template</Req>
+                  <Req ok={!!chosenLayout}>Layout chosen{chosenLayout ? `: ${chosenLayout.name}` : ''}</Req>
+                  <Req ok={headline.trim().length >= 5}>Headline of 5 to 70 characters ({headline.length})</Req>
+                  <Req ok>{photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} added` : 'No photo: a type-only layout is used'}</Req>
+                  <Req ok>Colors, fonts, logo and contrast come from the Gannon brand kit</Req>
                 </Stack>
               </Box>
             </Stack>
           </Box>
-          <Nav onBack={() => go(1)} onNext={() => go(3)} disabled={!selected || headline.trim().length < 5} hint={headline.trim().length < 5 ? 'Write a headline of at least 5 characters' : ''} />
+          <Typography variant="h6" sx={{ mt: 3, mb: 1.5 }}>Pick a layout</Typography>
+          <LayoutPicker channel={channel} answers={answers} headline={headline} photoUrls={photoUrls} value={layoutId} onChange={setLayoutId} onCandidates={setCandidates} />
+          <Nav onBack={() => go(1)} onNext={() => go(3)} disabled={!chosenLayout || headline.trim().length < 5} hint={!chosenLayout ? 'Pick a layout' : headline.trim().length < 5 ? 'Write a headline of at least 5 characters' : ''} />
         </Paper>
       )}
 
@@ -351,7 +354,7 @@ export default function NewRequest() {
                   <Req ok={files.length > 0}>The document with the facts: a paper, flyer, slides or notes</Req>
                   <Req ok>Up to 20 MB per file, scanned for viruses on arrival</Req>
                   <Req ok>Personal details such as student IDs and emails are removed before the AI sees them</Req>
-                  {channel === 'instagram' && <Req ok={!!photoFile}>{photoFile ? `Instagram photo ready: ${photoFile.name}` : 'Instagram photo: added on the Template step'}</Req>}
+                  {needsGraphic && <Req ok>{photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} for the graphic, from the Layout step` : 'No photos for the graphic (added on the Layout step)'}</Req>}
                 </Stack>
               </Box>
             </Box>

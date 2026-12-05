@@ -32,7 +32,8 @@ class ApprovalRulesTest {
         db = mock(JdbcTemplate.class);
         svc = new RequestService(db, new ObjectMapper(), mock(FileStorage.class), mock(PdfReader.class), mock(OfficeTextReader.class),
             new Redactor(), mock(ClaudeClient.class), mock(ClaudeRateLimiter.class), new FactChecker(new Redactor()), mock(AuditLog.class),
-            mock(edu.gannon.cis.studio.document.VirusScanner.class), mock(edu.gannon.cis.studio.notify.NotificationService.class));
+            mock(edu.gannon.cis.studio.document.VirusScanner.class), mock(edu.gannon.cis.studio.notify.NotificationService.class),
+            mock(edu.gannon.cis.studio.template.TemplateService.class));
     }
 
     private void requestInState(String status, long ownerId) {
