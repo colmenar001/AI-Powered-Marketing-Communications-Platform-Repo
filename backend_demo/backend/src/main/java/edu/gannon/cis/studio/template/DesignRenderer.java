@@ -190,11 +190,11 @@ public final class DesignRenderer {
     }
 
     /** Largest size that fits (minPx..maxPx); overflow = it does not fit even at minPx. */
-    static Fit fit(Map<String, Object> el, Map<String, Object> tokens, Rectangle2D.Double b) {
-        Map<String, Object> st = J.map(J.map(tokens, "styles"), J.str(el, "style", ""));
+    static Fit fit(Map<String, Object> el, Map<String, Object> theme, Rectangle2D.Double b) {
+        Map<String, Object> st = J.map(J.map(theme, "styles"), J.str(el, "style", ""));
         int max = J.integer(st, "maxPx", 40), min = Math.min(max, J.integer(st, "minPx", 16));
         for (int px = max; px >= min; px--) {
-            Block bl = layout(el, tokens, px, b.width);
+            Block bl = layout(el, theme, px, b.width);
             if (bl.height() <= b.height + 0.5 && bl.width() <= b.width + 0.5 && !bl.wordTooLong()) return new Fit(px, false);
         }
         return new Fit(min, true);
