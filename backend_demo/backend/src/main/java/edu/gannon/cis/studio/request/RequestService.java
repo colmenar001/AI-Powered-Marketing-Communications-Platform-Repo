@@ -199,7 +199,7 @@ public class RequestService {
     public Map<String, Object> generate(Session user, long id, List<FactIn> facts) throws Exception {
         Map<String, Object> req = own(user, id);
         if (!"Draft".equals(req.get("status"))) throw ApiException.conflict("This request already has a draft.");
-        if (facts == null || facts.isEmpty() || facts.stream().anyMatch(f -> !Boolean.TRUE.equals(f.confirmed())))
+        if (facts == null || facts.isEmpty() || facts.stream().anyMatch(f -> f.key() == null || f.value() == null || !Boolean.TRUE.equals(f.confirmed())))
             throw ApiException.badRequest("Confirm every key fact first.");
         Map<String, Object> answers = mapper.readValue((String) req.get("answers"), new TypeReference<>() {});
         List<String> audiences = audiencesOf(answers);
