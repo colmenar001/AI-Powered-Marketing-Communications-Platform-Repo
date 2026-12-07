@@ -9,7 +9,7 @@ jobs:
   backend-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21', cache: maven }
       - name: Unit tests (no database or API key needed)
@@ -22,7 +22,7 @@ jobs:
       matrix:
         app: [dashboard, news-site]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: '20', cache: npm, cache-dependency-path: 'frontend_demo/${{ matrix.app }}/package-lock.json' }
       - run: npm ci
@@ -44,7 +44,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: gitleaks/gitleaks-action@v2
         env:
@@ -54,14 +54,14 @@ jobs:
     runs-on: ubuntu-latest
     container: { image: semgrep/semgrep:1.97.0 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Static analysis (Java, JavaScript, secrets patterns)
         run: semgrep scan --config p/java --config p/javascript --config p/owasp-top-ten --error --metrics=off backend_demo frontend_demo/dashboard/src frontend_demo/news-site/src
 
   sbom:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21', cache: maven }
       - uses: actions/setup-node@v4
@@ -91,7 +91,7 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd "pg_isready -U cis_studio" --health-interval 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21', cache: maven }
       - name: Build and start the API
