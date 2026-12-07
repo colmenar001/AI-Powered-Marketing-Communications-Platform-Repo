@@ -28,7 +28,7 @@ export default function BrandMark({ size = 'md' }) {
         <Typography sx={{ fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', color: brand.gold, fontSize: big ? 22 : 18, lineHeight: 1, whiteSpace: 'nowrap' }}>
           CIS Content Studio
         </Typography>
-        <Typography sx={{ fontFamily: fonts.heading, color: 'rgba(255,255,255,.85)', fontSize: 12, letterSpacing: '0.04em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
+        <Typography sx={{ display: big ? 'block' : { xs: 'block', md: 'none', xl: 'block' }, fontFamily: fonts.heading, color: 'rgba(255,255,255,.85)', fontSize: 12, letterSpacing: '0.04em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
           Computer &amp; Information Science
         </Typography>
       </Box>

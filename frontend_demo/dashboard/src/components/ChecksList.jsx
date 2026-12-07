@@ -6,10 +6,10 @@ const look = {
   block: { sym: '✕', color: 'error.main' },
 };
 
-export default function ChecksList({ checks = [] }) {
+export default function ChecksList({ checks = [], title = 'Automatic checks' }) {
   return (
     <Box>
-      <Typography variant="h6" sx={{ mb: 1 }}>Automatic checks</Typography>
+      <Typography variant="h6" sx={{ mb: 1 }}>{title}</Typography>
       <Stack spacing={1}>
         {checks.map((c, i) => (
           <Box key={i} sx={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: 1, fontSize: 14 }}>

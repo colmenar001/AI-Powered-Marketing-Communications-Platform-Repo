@@ -23,5 +23,6 @@ export default defineConfig(({ mode }) => ({
     ...(mode === 'https' ? [httpsBanner('https://localhost')] : []),
   ],
   server: { port: 5173 },
+  test: { environment: 'jsdom', setupFiles: './src/test-setup.js', globals: true },
   build: mode === 'preview' ? { outDir: 'dist-preview' } : {},
 }));

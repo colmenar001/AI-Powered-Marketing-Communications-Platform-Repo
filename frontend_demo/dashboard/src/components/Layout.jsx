@@ -6,12 +6,15 @@ import {
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
 import BrandMark from './BrandMark';
+import ChatWidget from './ChatWidget';
 import { useAuth } from '../auth';
-import { USE_MOCK, API_URL } from '../api';
+import { USE_MOCK } from '../api';
 import { brand, fonts } from '../theme';
 
+const ROLE = { FACULTY: 'Faculty', APPROVER: 'Approver', ADMIN: 'Admin' };
+
 const linkSx = {
-  fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', fontSize: 19,
+  fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', fontSize: 16, letterSpacing: '0.02em',
   color: brand.gold, textDecoration: 'none', px: 1, py: 0.5, borderBottom: '3px solid transparent', whiteSpace: 'nowrap',
   '&:hover': { color: '#fff' },
   '&.active': { color: '#fff', borderBottomColor: brand.gold },
@@ -21,17 +24,23 @@ const linkSx = {
 export default function Layout() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  const wide = useMediaQuery('(min-width:1100px)');
+  const wide = useMediaQuery('(min-width:1400px)');
   const [open, setOpen] = useState(false);
 
   const items = [
     ...(user.role === 'FACULTY' ? [
       { to: '/requests', label: 'Home', end: true },
       { to: '/requests/new', label: 'New request' },
+    ] : user.role === 'ADMIN' ? [
+      { to: '/admin', label: 'Admin' },
+      { to: '/reports', label: 'Reports' },
     ] : [
-      { to: '/approvals', label: 'Review queue' },
-      { to: '/requests', label: 'All requests', end: true },
+      { to: '/approvals', label: 'Reviews' },
+      { to: '/requests', label: 'Requests', end: true },
+      { to: '/reports', label: 'Reports' },
     ]),
+    ...(user.role === 'ADMIN' ? [] : [{ to: '/calendar', label: 'Calendar' }]),
+    { to: '/kb', label: 'Knowledge' },
     { to: '/tech', label: 'How it works' },
   ];
 
@@ -46,9 +55,9 @@ export default function Layout() {
           </Box>
           <Box sx={{ flex: 1 }} />
           {wide ? (
-            <Stack direction="row" spacing={1.5} alignItems="center" component="nav" aria-label="Main">
+            <Stack direction="row" spacing={0.5} alignItems="center" component="nav" aria-label="Main">
               {items.map((it) => <Box key={it.to} component={NavLink} to={it.to} end={it.end} sx={linkSx}>{it.label}</Box>)}
-              <Button onClick={out} startIcon={<LogoutIcon />} sx={{ ml: 1, bgcolor: brand.maroonDark, color: '#fff', fontSize: 17, borderRadius: 0, px: 2, py: 1, '&:hover': { bgcolor: '#55001A' } }}>
+              <Button onClick={out} startIcon={<LogoutIcon />} sx={{ ml: 1, bgcolor: brand.maroonDark, color: '#fff', fontSize: 15, borderRadius: 0, px: 2, py: 0.75, whiteSpace: 'nowrap', flexShrink: 0, '&:hover': { bgcolor: '#55001A' } }}>
                 Sign out
               </Button>
             </Stack>
@@ -63,7 +72,7 @@ export default function Layout() {
       <Drawer anchor="right" open={!wide && open} onClose={() => setOpen(false)} PaperProps={{ sx: { width: 300, bgcolor: brand.maroon, color: '#fff', border: 0 } }}>
         <Box sx={{ p: 2.5 }}>
           <Typography sx={{ fontFamily: fonts.heading, color: brand.gold, textTransform: 'uppercase', fontWeight: 700 }}>{user.name}</Typography>
-          <Typography fontSize={13} sx={{ opacity: 0.85 }}>{user.email} · {user.role === 'APPROVER' ? 'Approver' : 'Faculty'}</Typography>
+          <Typography fontSize={13} sx={{ opacity: 0.85 }}>{user.email} · {ROLE[user.role]}</Typography>
         </Box>
         <Divider sx={{ borderColor: 'rgba(255,255,255,.2)' }} />
         <List>
@@ -82,11 +91,9 @@ export default function Layout() {
         <Box sx={{ bgcolor: brand.band, borderBottom: `1px solid ${brand.line}` }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ maxWidth: 1280, mx: 'auto', px: 4, py: 0.75 }}>
             <Typography fontSize={13} color="text.secondary">
-              Signed in as <b>{user.name}</b> · {user.email} · {user.role === 'APPROVER' ? 'Approver' : 'Faculty'}
+              Signed in as <b>{user.name}</b> · {user.email} · {ROLE[user.role]}
             </Typography>
-            <Typography sx={{ fontFamily: fonts.mono, fontSize: 12, color: 'text.secondary' }}>
-              {USE_MOCK ? 'Sample data mode' : `Live API · ${API_URL}`}
-            </Typography>
+            {USE_MOCK && <Typography sx={{ fontFamily: fonts.mono, fontSize: 12, color: 'text.secondary' }}>Sample data mode</Typography>}
           </Stack>
         </Box>
       )}
@@ -94,21 +101,8 @@ export default function Layout() {
       <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: 1280, mx: 'auto', px: { xs: 2, md: 4 }, py: { xs: 3, md: 4 } }}>
         <Outlet />
       </Box>
+      <ChatWidget />
 
-      <Box component="footer" sx={{ bgcolor: brand.footer, color: '#fff' }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" sx={{ maxWidth: 1280, mx: 'auto', px: { xs: 2, md: 4 }, py: 3 }}>
-          <Box>
-            <Typography sx={{ fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', color: brand.gold }}>CIS Content Studio</Typography>
-            <Typography fontSize={13} sx={{ opacity: 0.8 }}>Computer &amp; Information Science · Gannon University · Erie, Pennsylvania</Typography>
-          </Box>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
-            <Typography fontSize={12} sx={{ opacity: 0.7, fontFamily: fonts.heading, textTransform: 'uppercase', fontWeight: 700 }}>Built with</Typography>
-            {['React + Vite', 'Material UI', 'Spring Boot', 'PostgreSQL', 'Claude API'].map((t) => (
-              <Typography key={t} sx={{ fontFamily: fonts.mono, fontSize: 11.5, border: '1px solid rgba(255,255,255,.3)', borderRadius: 1, px: 0.75, py: 0.1 }}>{t}</Typography>
-            ))}
-          </Stack>
-        </Stack>
-      </Box>
     </Box>
   );
 }

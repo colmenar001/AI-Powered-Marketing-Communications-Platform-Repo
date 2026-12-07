@@ -15,6 +15,9 @@ backend_demo/backend/target/
 backend_demo/backend/uploads/
 target/
 
+# Vite cache
+.vite/
+
 # OS / editor
 .DS_Store
 .idea/

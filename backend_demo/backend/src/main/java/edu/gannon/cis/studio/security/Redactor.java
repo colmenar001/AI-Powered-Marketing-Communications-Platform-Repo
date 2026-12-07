@@ -8,7 +8,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Removes student data from document text BEFORE anything is sent to the Claude API (FERPA).
- * The full design replaces this with Microsoft Presidio; these patterns cover the demo cases.
+ * The full design replaces this with Microsoft Presidio; these patterns cover the demo cases (IDs, email, phone, SSN, date of birth, GPA, grades).
+ * Phone numbers are removed from the text sent to Claude but do not block an article, because a department contact number is legitimate.
  */
 @Component
 public class Redactor {
@@ -20,6 +21,9 @@ public class Redactor {
         new Rule("student ID", Pattern.compile("(?i)\\bstudent\\s*(?:ID|number|no\\.?)\\s*[:#]?\\s*[A-Z]?\\d{6,9}\\b"), "[student ID removed]"),
         new Rule("student ID", Pattern.compile("\\bG\\d{8}\\b"), "[student ID removed]"),
         new Rule("email", Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"), "[email removed]"),
+        new Rule("SSN", Pattern.compile("\\b\\d{3}-\\d{2}-\\d{4}\\b"), "[SSN removed]"),
+        new Rule("date of birth", Pattern.compile("(?i)\\b(?:DOB|date\\s+of\\s+birth|born)\\s*[:on]*\\s*(?:\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|[A-Z][a-z]+\\s+\\d{1,2},?\\s+\\d{4})"), "[date of birth removed]"),
+        new Rule("phone number", Pattern.compile("(?<!\\d)(?:\\+?1[\\s.-]?)?\\(?\\d{3}\\)?[\\s.-]\\d{3}[\\s.-]\\d{4}(?!\\d)"), "[phone removed]"),
         new Rule("GPA", Pattern.compile("(?i)\\bGPA\\s*(?:of|:)?\\s*\\d\\.\\d{1,2}\\b"), "[GPA removed]"),
         new Rule("grade", Pattern.compile("(?i)\\b(?:final\\s+)?grade\\s*(?:of|:)\\s*[A-F][+-]?(?=\\W|$)"), "[grade removed]")
     );
@@ -43,6 +47,6 @@ public class Redactor {
 
     /** True if text still contains something that looks like student data. */
     public boolean hasStudentData(String text) {
-        return RULES.stream().anyMatch(r -> !r.kind().equals("email") && r.pattern().matcher(text == null ? "" : text).find());
+        return RULES.stream().anyMatch(r -> !r.kind().equals("email") && !r.kind().equals("phone number") && r.pattern().matcher(text == null ? "" : text).find());
     }
 }

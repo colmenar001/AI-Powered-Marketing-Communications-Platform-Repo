@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { SECTIONS } from '../api';
 
 export default function Footer() {
   return (
@@ -12,7 +11,26 @@ export default function Footer() {
           </div>
           <div>
             <h2>Sections</h2>
-            <ul>{SECTIONS.map((s) => <li key={s.slug}><Link to={`/${s.slug}`}>{s.label}</Link></li>)}</ul>
+            <ul>
+              <li><Link to="/news">News</Link></li>
+              <li><Link to="/clubs">Clubs</Link></li>
+              <li><Link to="/academic-calendar">Calendar</Link></li>
+              <li><Link to="/knowledge-base">Knowledge Base</Link></li>
+            </ul>
+          </div>
+          <div>
+            <h2>For students</h2>
+            <ul>
+              <li><button type="button" className="chat-link" onClick={() => window.dispatchEvent(new Event('open-advisor'))}>Ask the Advisor</button></li>
+              <li><Link to="/knowledge-base">Knowledge Base</Link></li>
+            </ul>
+          </div>
+          <div>
+            <h2>For faculty</h2>
+            <ul>
+              <li><a href={import.meta.env.VITE_STUDIO_URL || 'http://localhost:5173'}>CIS Content Studio</a></li>
+              <li><Link to="/events">Upcoming events</Link></li>
+            </ul>
           </div>
           <div>
             <h2>Gannon University</h2>
