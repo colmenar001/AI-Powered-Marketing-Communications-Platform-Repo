@@ -27,6 +27,6 @@ public class ErrorHandler {
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String, String>> other(Exception e) {
         log.error("Unexpected error", e);
-        return ResponseEntity.status(500).body(Map.of("message", "Something went wrong on the server: " + e.getMessage()));
+        return ResponseEntity.status(500).body(Map.of("message", "Something went wrong on the server. Check the server log."));
     }
 }

@@ -6,8 +6,9 @@ import {
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
 import BrandMark from './BrandMark';
+import ChatWidget from './ChatWidget';
 import { useAuth } from '../auth';
-import { USE_MOCK, API_URL } from '../api';
+import { USE_MOCK } from '../api';
 import { brand, fonts } from '../theme';
 
 const ROLE = { FACULTY: 'Faculty', APPROVER: 'Approver', ADMIN: 'Admin' };
@@ -40,7 +41,6 @@ export default function Layout() {
     ]),
     ...(user.role === 'ADMIN' ? [] : [{ to: '/calendar', label: 'Calendar' }]),
     { to: '/kb', label: 'Knowledge' },
-    { to: '/advisor', label: 'Advisor' },
     { to: '/tech', label: 'How it works' },
   ];
 
@@ -93,9 +93,7 @@ export default function Layout() {
             <Typography fontSize={13} color="text.secondary">
               Signed in as <b>{user.name}</b> · {user.email} · {ROLE[user.role]}
             </Typography>
-            <Typography sx={{ fontFamily: fonts.mono, fontSize: 12, color: 'text.secondary' }}>
-              {USE_MOCK ? 'Sample data mode' : `Live API · ${API_URL}`}
-            </Typography>
+            {USE_MOCK && <Typography sx={{ fontFamily: fonts.mono, fontSize: 12, color: 'text.secondary' }}>Sample data mode</Typography>}
           </Stack>
         </Box>
       )}
@@ -103,21 +101,8 @@ export default function Layout() {
       <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: 1280, mx: 'auto', px: { xs: 2, md: 4 }, py: { xs: 3, md: 4 } }}>
         <Outlet />
       </Box>
+      <ChatWidget />
 
-      <Box component="footer" sx={{ bgcolor: brand.footer, color: '#fff' }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" sx={{ maxWidth: 1280, mx: 'auto', px: { xs: 2, md: 4 }, py: 3 }}>
-          <Box>
-            <Typography sx={{ fontFamily: fonts.heading, fontWeight: 700, textTransform: 'uppercase', color: brand.gold }}>CIS Content Studio</Typography>
-            <Typography fontSize={13} sx={{ opacity: 0.8 }}>Computer &amp; Information Science · Gannon University · Erie, Pennsylvania</Typography>
-          </Box>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
-            <Typography fontSize={12} sx={{ opacity: 0.7, fontFamily: fonts.heading, textTransform: 'uppercase', fontWeight: 700 }}>Built with</Typography>
-            {['React + Vite', 'Material UI', 'Spring Boot', 'PostgreSQL', 'Claude API'].map((t) => (
-              <Typography key={t} sx={{ fontFamily: fonts.mono, fontSize: 11.5, border: '1px solid rgba(255,255,255,.3)', borderRadius: 1, px: 0.75, py: 0.1 }}>{t}</Typography>
-            ))}
-          </Stack>
-        </Stack>
-      </Box>
     </Box>
   );
 }

@@ -7,6 +7,7 @@ import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
+import com.anthropic.models.messages.ThinkingConfigDisabled;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.gannon.cis.studio.common.ApiException;
@@ -30,6 +31,8 @@ public class ClaudeClient {
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeClient.class);
     private static final int MAX_RETRIES = 2;
+    /** The advisor chatbot uses the cheapest model (about a tenth of the price of Haiku 4.5), with thinking off. */
+    private static final String CHAT_MODEL = "claude-haiku-5-5";
 
     private final ClaudeProperties props;
     private final ObjectMapper mapper;
@@ -51,13 +54,15 @@ public class ClaudeClient {
     public String model() { return props.model(); }
 
     public Reply askForJson(String system, String user) {
-        Raw raw = send(system, List.of(Map.of("role", "user", "content", user)), props.maxTokens());
+        Raw raw = send(props.model(), system, List.of(Map.of("role", "user", "content", user)), props.maxTokens(),
+            "We couldn't write your post right now. Please try again in a few minutes.");
         return new Reply(parseJson(raw.text()), raw.outputTokens());
     }
 
     /** A plain-text answer to a conversation. Each message is a map with "role" (user or assistant) and "content". */
     public String chat(String system, List<Map<String, String>> messages, int maxTokens) {
-        return send(system, List.copyOf(messages), maxTokens).text().trim();
+        return send(CHAT_MODEL, system, List.copyOf(messages), maxTokens,
+            "The advisor can't answer right now. Please try again in a few minutes.").text().trim();
     }
 
     /** Built on first use, so the server starts even when no API key is set yet. */
@@ -77,16 +82,21 @@ public class ClaudeClient {
 
     private record Raw(String text, int outputTokens) {}
 
-    private Raw send(String system, List<Map<String, String>> messages, int maxTokens) {
-        if (props.apiKey() == null || props.apiKey().isBlank())
-            throw new ApiException(503, "The Claude API key is not set. Set ANTHROPIC_API_KEY and restart the server.");
-        MessageCreateParams.Builder params = MessageCreateParams.builder().model(props.model()).maxTokens(maxTokens).system(system);
+    private Raw send(String model, String system, List<Map<String, String>> messages, int maxTokens, String unavailable) {
+        // People only see the plain message; what actually went wrong goes to the server log.
+        if (props.apiKey() == null || props.apiKey().isBlank()) {
+            log.error("[Claude API] the API key is not set. Set ANTHROPIC_API_KEY and restart the server.");
+            throw new ApiException(503, unavailable);
+        }
+        MessageCreateParams.Builder params = MessageCreateParams.builder().model(model).maxTokens(maxTokens).system(system);
+        // Thinking is billed as output, so the chatbot turns it off.
+        if (CHAT_MODEL.equals(model)) params.thinking(ThinkingConfigDisabled.builder().build());
         for (Map<String, String> m : messages) {
             if ("assistant".equals(m.get("role"))) params.addAssistantMessage(m.get("content"));
             else params.addUserMessage(m.get("content"));
         }
         // Traffic log for demos: what we send to Claude. The API key is never logged.
-        log.info("[Claude API] -> POST /v1/messages (Anthropic Java SDK) model={} chars_sent={}", props.model(),
+        log.info("[Claude API] -> POST /v1/messages (Anthropic Java SDK) model={} chars_sent={}", model,
             system.length() + messages.stream().mapToInt(m -> m.get("content").length()).sum());
         log.debug("[Claude API] -> system: {}", system);
         log.debug("[Claude API] -> messages: {}", messages);
@@ -96,10 +106,11 @@ public class ClaudeClient {
             res = sdk().messages().create(params.build());
         } catch (AnthropicServiceException e) {
             int status = e.statusCode();
-            if (status == 429 || status == 529) throw new ApiException(503, "The Claude API is busy right now. Wait a minute and try again.");
-            throw new ApiException(502, "The Claude API answered " + status + ": " + e.getMessage());
+            log.error("[Claude API] answered {}: {}", status, e.getMessage());
+            throw new ApiException(status == 429 || status == 529 ? 503 : 502, unavailable);
         } catch (AnthropicException e) {
-            throw new ApiException(502, "Could not reach the Claude API: " + e.getMessage());
+            log.error("[Claude API] could not be reached: {}", e.getMessage());
+            throw new ApiException(502, unavailable);
         }
         StringBuilder text = new StringBuilder();
         for (ContentBlock block : res.content()) block.text().ifPresent(t -> text.append(t.text()));

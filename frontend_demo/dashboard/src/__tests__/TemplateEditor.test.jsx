@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+// Always use the sample data here, whatever VITE_USE_MOCK says in .env: the test must not need a running backend.
+vi.mock('../api', async () => {
+  const { mock } = await import('../api/mock');
+  return { api: mock, USE_MOCK: true, API_URL: 'http://localhost:8080' };
+});
 import { ThemeProvider } from '@mui/material';
 import theme from '../theme';
 import TemplateEditor from '../components/template/TemplateEditor';

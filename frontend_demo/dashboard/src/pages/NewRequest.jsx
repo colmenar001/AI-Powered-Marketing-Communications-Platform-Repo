@@ -12,7 +12,6 @@ import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
-import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import PageHeader from '../components/PageHeader';
 import StepBar from '../components/StepBar';
 import TemplateRenderer from '../components/template/TemplateRenderer';
@@ -20,21 +19,20 @@ import LayoutPicker from '../components/template/LayoutPicker';
 import TracePanel from '../components/TracePanel';
 import { api, USE_MOCK } from '../api';
 import { SAMPLE_FILES } from '../api/mock';
+import { CONTENT_TYPES } from '../content-types';
 import { preparePhoto } from '../lib-photo';
 import { useAuth } from '../auth';
 import { brand, fonts } from '../theme';
 
 const CHANNELS = [
-  { id: 'website', name: 'Website', d: 'News article on the CIS News site', icon: <LanguageIcon />, live: true,
-    gets: ['Headline, summary and full article', 'Header graphic generated from a Gannon layout', 'Published on the CIS News site after approval'] },
-  { id: 'instagram', name: 'Instagram', d: 'Square graphic, caption and hashtags', icon: <PhotoCameraOutlinedIcon />, live: true,
-    gets: ['A ready-to-post graphic (PNG) generated from a Gannon layout', 'A caption in the voice of the department', 'Hashtags, always included', 'One tap to copy, download or share. You post it yourself'] },
+  { id: 'website', name: 'Website', d: 'News article on the CIS News site', icon: <LanguageIcon />, live: true },
+  { id: 'instagram', name: 'Instagram', d: 'Square graphic, caption and hashtags', icon: <PhotoCameraOutlinedIcon />, live: true },
   { id: 'linkedin', name: 'LinkedIn & X', d: 'Professional post plus a short X version', icon: <WorkOutlineIcon /> },
   { id: 'handshake', name: 'Handshake', d: 'Event or opportunity listing for students', icon: <SchoolOutlinedIcon /> },
 ];
 
 const QUESTIONS = [
-  { key: 'type', label: 'What are you promoting?', opts: ['Research paper', 'Event or talk', 'Industry talk', 'Achievement', 'Course', 'Major or minor', 'Senior design project', 'Industry-sponsored project', 'AI-related project', 'Lab or research opening', 'Student project'] },
+  { key: 'type', label: 'What are you promoting?', opts: CONTENT_TYPES },
   { key: 'audience', label: 'Who is each post for? (pick up to 3, you get one tailored post per audience)', opts: ['College students', 'High school students', 'Faculty and staff', 'Industry and alumni', 'Parents'], multi: true, max: 3 },
   { key: 'destination', label: 'Where will this be posted?', opts: ['Official pages', 'My own accounts'], hint: 'Official department and college pages need approval. Posts for your own social media accounts do not.' },
   { key: 'goal', label: 'What should this post achieve?', opts: ['Share a finding', 'Get registrations', 'Celebrate', 'Recruit students', 'Raise awareness'] },
@@ -66,15 +64,6 @@ function Section({ n, title, hint, children }) {
       {hint && <Typography fontSize={13} color="text.secondary" sx={{ mb: 1.5, ml: 5.5 }}>{hint}</Typography>}
       <Box sx={{ ml: { sm: 5.5 } }}>{children}</Box>
     </Paper>
-  );
-}
-
-function Req({ ok, children }) {
-  return (
-    <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ color: ok ? 'text.primary' : 'text.secondary' }}>
-      {ok ? <CheckCircleIcon sx={{ fontSize: 20, color: 'success.main', mt: '1px' }} /> : <RadioButtonUncheckedIcon sx={{ fontSize: 20, color: 'text.disabled', mt: '1px' }} />}
-      <Typography fontSize={14}>{children}</Typography>
-    </Stack>
   );
 }
 
@@ -114,14 +103,14 @@ export default function NewRequest() {
   const fileRef = useRef(null);
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState({ type: state?.type || 'Research paper', audience: ['Industry and alumni'], destination: 'Official pages', goal: 'Share a finding', tone: 'Professional', media: 'Yes', focus: '' });
-  const [channel, setChannel] = useState('website');   // one channel per request: website or instagram
+  const [channel, setChannel] = useState(state?.channel || 'website');   // one channel per request: website or instagram
   const [clubs, setClubs] = useState([]);
   useEffect(() => { api.listClubs().then(setClubs).catch(() => {}); }, []);
   // Template system (FR-3): the layout is generated from channel + source type + audience + goal + number of photos.
   const [layoutId, setLayoutId] = useState(null);
   const [candidates, setCandidates] = useState([]);
   const chosenLayout = candidates.find((c) => c.layoutId === layoutId);
-  const [headline, setHeadline] = useState('Smaller AI models, smarter edge devices');
+  const [headline, setHeadline] = useState(state?.title?.slice(0, 70) || 'Smaller AI models, smarter edge devices');
   const [photos, setPhotos] = useState([]);   // up to 3 { file, url }: the photos for the graphic, uploaded with the other files
   const photoUrls = photos.map((p) => p.url);
   const photoRef = useRef(null);
@@ -177,6 +166,8 @@ export default function NewRequest() {
       const r = await api.createRequest({ answers: channel === 'instagram' ? { ...answers, media: 'Yes' } : answers, channels: [channel], headline,
         layoutId: needsGraphic ? layoutId : null, files: [...(useSample ? await sampleFiles() : files), ...(needsGraphic ? photos.map((p) => p.file) : [])], owner: user.email });
       setReq(r); setFacts(r.facts);
+      // Started from a planned calendar item: tie the two together. A failure here must not lose the upload.
+      if (state?.plannedId) api.linkPlanned(state.plannedId, r.requestId, channel).catch(() => {});
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
 
@@ -218,10 +209,6 @@ export default function NewRequest() {
                 </Box>
               );
             })}
-          </Box>
-          <Box sx={{ mt: 3, p: 2.5, bgcolor: brand.band, borderRadius: 2, borderLeft: `4px solid ${brand.gold}` }}>
-            <Typography fontFamily={fonts.heading} fontWeight={700} sx={{ textTransform: 'uppercase', mb: 1 }}>Your {chosen.name} post will include</Typography>
-            <Stack spacing={0.75}>{chosen.gets.map((g) => <Req key={g} ok>{g}</Req>)}</Stack>
           </Box>
           <Nav onNext={() => go(1)} />
         </Paper>
@@ -299,15 +286,6 @@ export default function NewRequest() {
                 </Box>
                 <Typography fontSize={12} color="text.secondary" sx={{ mt: 0.75 }}>0 to 3 photos (JPG or PNG; phone photos work too). The layout changes to fit how many you add. Use your own photos or ones you have permission to use.</Typography>
               </Box>
-              <Box sx={{ p: 2, bgcolor: brand.band, borderRadius: 2, borderLeft: `4px solid ${brand.gold}` }}>
-                <Typography fontFamily={fonts.heading} fontWeight={700} fontSize={14} sx={{ textTransform: 'uppercase', mb: 1 }}>Checklist for this graphic</Typography>
-                <Stack spacing={0.75}>
-                  <Req ok={!!chosenLayout}>Layout chosen{chosenLayout ? `: ${chosenLayout.name}` : ''}</Req>
-                  <Req ok={headline.trim().length >= 5}>Headline of 5 to 70 characters ({headline.length})</Req>
-                  <Req ok>{photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} added` : 'No photo: a type-only layout is used'}</Req>
-                  <Req ok>Colors, fonts, logo and contrast come from the Gannon brand kit</Req>
-                </Stack>
-              </Box>
             </Stack>
           </Box>
           <Typography variant="h6" sx={{ mt: 3, mb: 1.5 }}>Pick a layout</Typography>
@@ -320,7 +298,7 @@ export default function NewRequest() {
         <Paper sx={{ p: { xs: 2.5, md: 3.5 } }}>
           <PageHeader title="Add your source" accent="Material" subtitle="Upload the paper, flyer, slides or notes. The system reads them and pulls out the facts for you." />
           {!req ? (
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1.5fr) minmax(0,1fr)' }, gap: 3, alignItems: 'start' }}>
+            <Box>
               <Stack spacing={2}>
                 <Box
                   onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); }}
@@ -348,15 +326,6 @@ export default function NewRequest() {
                   </Stack>
                 )}
               </Stack>
-              <Box sx={{ p: 2.5, bgcolor: brand.band, borderRadius: 2, borderLeft: `4px solid ${brand.gold}` }}>
-                <Typography fontFamily={fonts.heading} fontWeight={700} sx={{ textTransform: 'uppercase', mb: 1.25 }}>What to upload</Typography>
-                <Stack spacing={1}>
-                  <Req ok={files.length > 0}>The document with the facts: a paper, flyer, slides or notes</Req>
-                  <Req ok>Up to 20 MB per file, scanned for viruses on arrival</Req>
-                  <Req ok>Personal details such as student IDs and emails are removed before the AI sees them</Req>
-                  {needsGraphic && <Req ok>{photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} for the graphic, from the Layout step` : 'No photos for the graphic (added on the Layout step)'}</Req>}
-                </Stack>
-              </Box>
             </Box>
           ) : (
             <Stack spacing={2.5}>

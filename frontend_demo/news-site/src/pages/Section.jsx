@@ -35,7 +35,7 @@ export default function Section() {
         <h1 className="title-2" style={{ marginTop: 8 }}>{meta.slug === 'news' ? <>All <em>News</em></> : <><em>{meta.label}</em></>}</h1>
         <p className="dek" style={{ marginBottom: 20 }}>{SECTION_INFO[meta.slug]}</p>
         <nav className="pills" aria-label="Sections">
-          {SECTIONS.map((s) => <Link key={s.slug} to={`/${s.slug}`} className={s.slug === meta.slug ? 'on' : ''} aria-current={s.slug === meta.slug ? 'page' : undefined}>{s.label}</Link>)}
+          {SECTIONS.map((s) => <Link key={s.slug} to={`/${s.slug}`} className={s.slug === meta.slug ? 'on' : ''} aria-current={s.slug === meta.slug ? 'page' : undefined}>{s.slug === 'news' ? 'All' : s.label}</Link>)}
         </nav>
       </div></div>
       <section className="section"><div className="wrap">

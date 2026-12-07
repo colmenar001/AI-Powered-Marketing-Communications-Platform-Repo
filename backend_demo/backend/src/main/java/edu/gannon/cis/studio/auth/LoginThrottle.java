@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 public class LoginThrottle {
     static final int MAX_FAILURES = 5;
     static final Duration WINDOW = Duration.ofMinutes(15);
-    static final Duration LOCK = Duration.ofMinutes(15);
+    static final Duration LOCK = Duration.ofSeconds(30);   // short because this is a demo
 
     private final Clock clock;
     private final Map<String, Deque<Instant>> failures = new ConcurrentHashMap<>();

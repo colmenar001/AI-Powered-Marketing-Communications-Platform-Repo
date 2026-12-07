@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ACADEMIC_ICS_URL, getAcademicCalendar, getEvents, getPosts, USE_MOCK } from '../api';
 import {
   CATEGORIES, addDays, byMonth, catOf, currentTerm, fmtRange, isPast, isRange, keyDates, lastDay, monthCells,
-  parse, placeInTerms, postEvents, relative, termProgress, termsOf, todayIso,
+  parse, postEvents, relative, termProgress, termsOf, todayIso,
 } from '../academic';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -33,7 +33,6 @@ export default function AcademicCalendar() {
   const [raw, setRaw] = useState(null);
   const [posts, setPosts] = useState([]);
   const [error, setError] = useState('');
-  const [term, setTerm] = useState('');
   const [view, setView] = useState('month');
   const [on, setOn] = useState(() => new Set(CATEGORIES.map((c) => c.id)));
   const [q, setQ] = useState('');
@@ -46,22 +45,24 @@ export default function AcademicCalendar() {
     getPosts().then(async (p) => setPosts(postEvents(await getEvents(p)))).catch(() => {});
   }, []);
 
+  // One calendar for the whole year: from the first published date to the last one. News events outside that span are left out.
+  const start = (raw || []).reduce((m, e) => (!m || e.start < m ? e.start : m), '');
+  const end = (raw || []).reduce((m, e) => (lastDay(e) > m ? lastDay(e) : m), '');
+  const all = useMemo(() => [...(raw || []), ...posts.filter((p) => p.start >= start && p.start <= end)], [raw, posts, start, end]);
+  // Progress through the semester that is running now (or the next one).
   const terms = useMemo(() => termsOf(raw || []), [raw]);
-  const all = useMemo(() => [...(raw || []), ...placeInTerms(posts, terms)], [raw, posts, terms]);
-  useEffect(() => { if (terms.length && !term) setTerm(currentTerm(terms)); }, [terms, term]);
-  const t = terms.find((x) => x.name === term);
+  const t = terms.find((x) => x.name === currentTerm(terms));
 
-  // Show the month that holds today (or the term's first month) whenever the term changes.
+  // Open on this month, or on the first month if today is outside the calendar.
   useEffect(() => {
-    if (!t) return;
-    const d = parse(today >= t.start && today <= t.end ? today : t.classesStart);
+    if (!start) return;
+    const d = parse(today >= start && today <= end ? today : start);
     setCursor({ y: d.getFullYear(), m: d.getMonth() }); setSel(null);
-  }, [t?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [start, end]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const inTerm = all.filter((e) => e.term === term);
   const term_q = q.trim().toLowerCase();
-  const shown = inTerm.filter((e) => on.has(e.category) && (!term_q || `${e.title} ${e.description || ''}`.toLowerCase().includes(term_q)));
-  const counts = Object.fromEntries(CATEGORIES.map((c) => [c.id, inTerm.filter((e) => e.category === c.id).length]));
+  const shown = all.filter((e) => on.has(e.category) && (!term_q || `${e.title} ${e.description || ''}`.toLowerCase().includes(term_q)));
+  const counts = Object.fromEntries(CATEGORIES.map((c) => [c.id, all.filter((e) => e.category === c.id).length]));
   const upcoming = keyDates(all.filter((e) => e.category !== 'event' || e.source !== 'cis'), today, 4);
   const prog = t ? termProgress(t, today) : null;
   const hasSample = (raw || []).some((e) => e.source === 'sample');
@@ -69,8 +70,8 @@ export default function AcademicCalendar() {
   const toggle = (id) => setOn((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n.size ? n : new Set(CATEGORIES.map((c) => c.id)); });
   const only = (id) => setOn(new Set([id]));
 
-  // Month navigation stays inside the dates of the term.
-  const first = t ? parse(t.start) : null, lastM = t ? parse(t.end) : null;
+  // Month navigation stays inside the dates of the calendar.
+  const first = start ? parse(start) : null, lastM = end ? parse(end) : null;
   const canPrev = cursor && first && (cursor.y > first.getFullYear() || (cursor.y === first.getFullYear() && cursor.m > first.getMonth()));
   const canNext = cursor && lastM && (cursor.y < lastM.getFullYear() || (cursor.y === lastM.getFullYear() && cursor.m < lastM.getMonth()));
   const go = (n) => { const d = new Date(cursor.y, cursor.m + n, 1, 12); setCursor({ y: d.getFullYear(), m: d.getMonth() }); setSel(null); };
@@ -86,7 +87,7 @@ export default function AcademicCalendar() {
         <div className="wrap">
           <span className="eyebrow">Gannon University · Computer and Information Science</span>
           <h1>Academic <em>Calendar</em></h1>
-          <p>Classes, deadlines, breaks, exams and events for the whole year, with CIS events added from the news.</p>
+          <p>Semester dates, deadlines, breaks, exams and events from August 2026 to May 2027, with CIS events added from the news.</p>
           <div className="ac-actions">
             <a className="btn gold" href={USE_MOCK ? '#' : ACADEMIC_ICS_URL} download={USE_MOCK ? undefined : 'gannon-cis-academic-calendar.ics'} onClick={USE_MOCK ? (e) => { e.preventDefault(); alert('Start the backend to download the .ics file.'); } : undefined}>Add to my calendar (.ics)</a>
             <button type="button" className="btn ghost" onClick={() => window.print()}>Print</button>
@@ -100,16 +101,6 @@ export default function AcademicCalendar() {
       {raw.length > 0 && (
         <div className="wrap ac">
           {hasSample && <p className="ac-sample" role="note"><b>Sample dates.</b> These are placeholders, not the official calendar. Confirm every date with the Gannon registrar before you plan around it.</p>}
-
-          {!hasSample && <p className="ac-sample ac-official" role="note"><b>Official dates.</b> Copied from the <a href="https://www.gannon.edu/academic-offerings/academic-calendars/" target="_blank" rel="noreferrer">Gannon University Registrar's calendars</a>. Gannon may still update its 2026-27 schedules, so confirm important dates with the Registrar.</p>}
-
-          <div className="ac-terms" role="tablist" aria-label="Term">
-            {terms.map((x) => (
-              <button key={x.name} type="button" role="tab" aria-selected={x.name === term} className={x.name === term ? 'on' : ''} onClick={() => setTerm(x.name)}>
-                <b>{x.name}</b><span>{parse(x.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to {parse(x.end).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-              </button>
-            ))}
-          </div>
 
           {t && prog && (
             <div className="ac-progress" aria-label={`${t.name} progress`}>
@@ -126,7 +117,7 @@ export default function AcademicCalendar() {
               <h2 id="key-title" className="title-2">Key <em>Dates</em></h2>
               <div className="ac-key-grid">
                 {upcoming.map((e) => { const c = catOf(e.category); return (
-                  <button type="button" key={e.id} className="ac-key-card" style={{ '--c': c.color }} onClick={() => { setTerm(e.term); setView('timeline'); setSel(e); }}>
+                  <button type="button" key={e.id} className="ac-key-card" style={{ '--c': c.color }} onClick={() => { setView('timeline'); setSel(e); }}>
                     <Chip cat={c} />
                     <strong>{e.title}</strong>
                     <span className="d">{fmtRange(e)}</span>
@@ -216,6 +207,7 @@ export default function AcademicCalendar() {
           )}
 
           <p className="ac-foot">Add every date to Google, Apple or Outlook Calendar with <a href={USE_MOCK ? '#' : ACADEMIC_ICS_URL}>the .ics file</a>. New events published by CIS appear here on their date.</p>
+          {!hasSample && <p className="ac-foot">Dates are copied from the <a href="https://www.gannon.edu/academic-offerings/academic-calendars/" target="_blank" rel="noreferrer">Gannon University Registrar's calendars</a> and may change, so confirm important dates with the Registrar.</p>}
         </div>
       )}
     </>

@@ -1,7 +1,7 @@
 // Date logic for the academic calendar page. Plain functions with no React in them, so they are easy to check on their own.
 // Dates are "YYYY-MM-DD" strings. They are read at noon local time so a time zone can never move a date to the next day.
 export const CATEGORIES = [
-  { id: 'classes', label: 'Classes', color: '#97002E', hint: 'Terms and sessions start and end' },
+  { id: 'classes', label: 'Semester dates', color: '#97002E', hint: 'Terms and sessions start and end' },
   { id: 'deadline', label: 'Deadlines', color: '#B26A00', hint: 'Add, drop, withdraw and grades' },
   { id: 'break', label: 'Breaks and holidays', color: '#2E7D32', hint: 'No classes' },
   { id: 'exams', label: 'Exams', color: '#1F3A5F', hint: 'Final exam weeks' },

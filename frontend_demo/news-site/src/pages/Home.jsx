@@ -11,6 +11,14 @@ export default function Home() {
   const [error, setError] = useState('');
   const [academic, setAcademic] = useState([]);
   const [clubs, setClubs] = useState([]);
+  const [feedNote, setFeedNote] = useState('');
+  // A browser shows a feed as raw code (Safari refuses it), so the card copies the address instead of opening it.
+  const copyFeed = () => {
+    const url = `${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/api/public/rss.xml`;
+    const failed = () => setFeedNote(`Copy this address: ${url}`);
+    if (!navigator.clipboard) { failed(); return; }
+    navigator.clipboard.writeText(url).then(() => setFeedNote('Feed link copied ✓'), failed);
+  };
 
   useEffect(() => {
     getAcademicCalendar().then(setAcademic).catch(() => {});
@@ -22,7 +30,6 @@ export default function Home() {
   const others = (posts || []).filter((p) => p !== lead);
   const featured = others.slice(0, 2);
   const latest = (posts || []).filter((p) => !featured.includes(p)).slice(0, 6);   // every story gets a card, so each one can be opened
-  const count = (slug) => (posts || []).filter((p) => (slug === 'news' ? true : p.section === slug)).length;
 
   return (
     <>
@@ -47,15 +54,6 @@ export default function Home() {
         <section className="hero"><div className="copy"><span className="eyebrow">Gannon CIS News</span><h1>{posts === null ? 'Loading the latest stories' : 'No stories published yet'}</h1>{error && <p>{error}</p>}</div><div className="art" /></section>
       )}
 
-      <section className="stats" aria-label="At a glance">
-        <div className="wrap stats-row">
-          <div><b>{posts ? posts.length : '–'}</b><span>Stories published</span></div>
-          <div><b>{posts ? count('research') : '–'}</b><span>Research features</span></div>
-          <div><b>{posts ? count('student-projects') : '–'}</b><span>Student projects</span></div>
-          <div><b>{events.length}</b><span>Upcoming events</span></div>
-        </div>
-      </section>
-
       {featured.length > 0 && (
         <section className="section">
           <div className="wrap">
@@ -71,7 +69,6 @@ export default function Home() {
           <div className="topic-grid">
             {SECTIONS.map((s) => (
               <Link key={s.slug} to={`/${s.slug}`} className="topic">
-                <span className="topic-count">{posts ? count(s.slug) : ''}</span>
                 <h3>{s.label}</h3>
                 <p>{SECTION_INFO[s.slug]}</p>
                 <span className="link-more">Explore →</span>
@@ -117,22 +114,20 @@ export default function Home() {
         <div className="wrap">
           <div className="section-head"><h2 id="help-title" className="title-2">For <em>Students</em></h2></div>
           <div className="help-grid">
-            <Link to="/advisor" className="help"><h3>Ask the Advisor</h3><p>Questions about courses, prerequisites, schedules or aid. Answers come only from the department's own knowledge base.</p><span className="link-more">Start a chat →</span></Link>
+            <button type="button" className="help" onClick={() => window.dispatchEvent(new Event('open-advisor'))}><h3>Ask the Advisor</h3><p>Questions about courses, prerequisites, schedules or aid. Answers come only from the department's own knowledge base.</p><span className="link-more">Start a chat →</span></button>
             <Link to="/knowledge-base" className="help"><h3>Knowledge Base</h3><p>Read the same official entries the advisor uses: degree requirements, admissions, financial aid and more.</p><span className="link-more">Browse entries →</span></Link>
-            <a className="help" href={`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/api/public/rss.xml`}><h3>Follow by RSS</h3><p>Get each new CIS story in your feed reader the moment the department approves it.</p><span className="link-more">Subscribe →</span></a>
+            <button type="button" className="help" onClick={copyFeed}><h3>Follow by RSS</h3><p>Copy the feed address into a reader such as Feedly to get each new CIS story.</p><span className="link-more" aria-live="polite">{feedNote || 'Copy feed link →'}</span></button>
           </div>
         </div>
       </section>
 
       <section className="section">
-        <div className="wrap split">
-          <div className="frame">{lead && <Graphic drawn post={{ ...lead, templateName: 'Your story', headline: 'Your work belongs here' }} />}</div>
-          <div>
-            <h2 className="title-2">Share your CIS <em>Story</em></h2>
-            <p>CIS faculty and staff submit research, events, courses and student achievements through CIS Content Studio. Every story is fact-checked against the source document and approved by the department before it appears here.</p>
-            <ul className="steps"><li>Upload a paper or flyer</li><li>Confirm the facts</li><li>Approver reviews</li><li>Story goes live</li></ul>
-            <a className="btn" href={import.meta.env.VITE_STUDIO_URL || 'http://localhost:5173'}>Open CIS Content Studio</a>
-          </div>
+        <div className="wrap faculty-share">
+          <h2 className="title-2">For CIS faculty and <em>staff</em></h2>
+          <p>CIS faculty and staff can turn research, events, courses and student achievements into stories for this site. Every story is fact-checked against the source and approved by the department before it appears here.</p>
+          <ul className="steps"><li>Upload a paper or flyer</li><li>Confirm the facts</li><li>Approver reviews</li><li>Story goes live</li></ul>
+          <a className="btn" href={import.meta.env.VITE_STUDIO_URL || 'http://localhost:5173'}>Faculty sign-in</a>
+          <p className="muted">Students with news to share? Tell your advisor or a CIS faculty member.</p>
         </div>
       </section>
     </>

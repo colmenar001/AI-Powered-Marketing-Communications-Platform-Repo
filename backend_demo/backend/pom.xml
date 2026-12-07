@@ -16,6 +16,8 @@
 
   <properties>
     <java.version>21</java.version>
+    <!-- Lets Mockito run on JDKs newer than its bundled Byte Buddy knows about (tests only). -->
+    <argLine>-Dnet.bytebuddy.experimental=true</argLine>
   </properties>
 
   <dependencies>

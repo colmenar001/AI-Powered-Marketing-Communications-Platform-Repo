@@ -31,10 +31,19 @@ public class LocalSaveController {
         this.db = db; this.requests = requests; this.graphics = graphics; this.dir = Path.of(dir);
     }
 
+    /** Behind a proxy (Caddy) the connection is always loopback, so every forwarded address must be loopback too. */
+    static boolean isThisComputer(String remote, String forwardedFor) throws IOException {
+        if (!InetAddress.getByName(remote).isLoopbackAddress()) return false;
+        if (forwardedFor == null) return true;
+        for (String hop : forwardedFor.split(","))
+            if (!InetAddress.getByName(hop.trim()).isLoopbackAddress()) return false;
+        return true;
+    }
+
     @PostMapping("/api/requests/{id}/save-to-downloads")
     public Map<String, String> save(@AuthenticationPrincipal Session user, @PathVariable long id, HttpServletRequest http) throws Exception {
         requests.get(user, id);   // 403/404 when this user may not see the request
-        if (!InetAddress.getByName(http.getRemoteAddr()).isLoopbackAddress())
+        if (!isThisComputer(http.getRemoteAddr(), http.getHeader("X-Forwarded-For")))
             throw new ApiException(403, "Saving to the Downloads folder only works when the server runs on your own computer. Use the download buttons instead.");
         var rows = db.queryForList("SELECT summary, body, cta FROM draft WHERE request_id = ? ORDER BY version DESC LIMIT 1", id);
         if (rows.isEmpty()) throw ApiException.notFound("This request has no draft yet.");

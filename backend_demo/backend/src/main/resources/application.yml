@@ -26,7 +26,7 @@ spring:
 
 management.health.mail.enabled: false   # a mail outage must not mark the whole API as down
 management.endpoints.web.exposure.include: health
-management.endpoint.health.show-details: always
+management.endpoint.health.show-details: when-authorized
 
 claude:
   api-key: ${ANTHROPIC_API_KEY:}

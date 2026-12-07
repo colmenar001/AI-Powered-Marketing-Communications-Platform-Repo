@@ -1,0 +1,1 @@
+export const CONTENT_TYPES = ['Research paper', 'Event or talk', 'Industry talk', 'Achievement', 'Course', 'Major or minor', 'Senior design project', 'Industry-sponsored project', 'AI-related project', 'Lab or research opening', 'Student project'];
