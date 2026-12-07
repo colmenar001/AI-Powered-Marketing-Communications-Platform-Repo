@@ -53,16 +53,16 @@ studio:
     - email: faculty@gannon.edu
       name: Dr. Jordan Ellis
       role: FACULTY
-      password: ${FACULTY_PASSWORD:ChangeMe-Faculty1}
+      password: ${FACULTY_PASSWORD:gannon123}
     - email: approver@gannon.edu
       name: Department Approver
       role: APPROVER
-      password: ${APPROVER_PASSWORD:ChangeMe-Approver1}
+      password: ${APPROVER_PASSWORD:gannon1234}
     # Admin: manages graphic templates, departments and the knowledge base (no access to approving or posting).
     - email: admin@gannon.edu
       name: Studio Admin
       role: ADMIN
-      password: ${ADMIN_PASSWORD:ChangeMe-Admin1}
+      password: ${ADMIN_PASSWORD:admin123}
       department: CIS
 
 logging:
