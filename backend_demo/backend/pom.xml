@@ -38,7 +38,7 @@
     <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-database-postgresql</artifactId></dependency>
 
     <!-- Reading PDFs -->
-    <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.3</version></dependency>
+    <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.8</version></dependency>
 
     <!-- Swagger UI at /swagger-ui.html -->
     <dependency><groupId>com.anthropic</groupId><artifactId>anthropic-java</artifactId><version>3.16.0</version></dependency>
