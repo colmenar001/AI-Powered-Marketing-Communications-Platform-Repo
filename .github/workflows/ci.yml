@@ -74,7 +74,7 @@ jobs:
           for app in dashboard news-site; do
             (cd frontend_demo/$app && npm ci && npx --yes @cyclonedx/cyclonedx-npm@1.19.3 --omit dev --output-file ../../sbom-$app.json)
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: |
