@@ -28,7 +28,7 @@
 
     <!-- Sign-in: Spring Security, Argon2id (needs Bouncy Castle), TOTP 2FA -->
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
-    <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.78.1</version></dependency>
+    <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.87</version></dependency>
     <dependency><groupId>dev.samstevens.totp</groupId><artifactId>totp</artifactId><version>1.7.1</version></dependency>
 
     <!-- Database: PostgreSQL with plain SQL (JdbcTemplate) and Flyway migrations -->
