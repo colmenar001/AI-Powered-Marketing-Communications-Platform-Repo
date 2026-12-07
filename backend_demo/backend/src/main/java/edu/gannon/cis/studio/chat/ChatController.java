@@ -32,7 +32,7 @@ public class ChatController {
     public record ChatBody(List<Map<String, String>> messages, String department) {}
 
     private static final Logger log = LoggerFactory.getLogger(ChatController.class);
-    private static final int MAX_REPLY_TOKENS = 700;
+    private static final int MAX_REPLY_TOKENS = 400;
 
     private final JdbcTemplate db;
     private final ClaudeClient claude;

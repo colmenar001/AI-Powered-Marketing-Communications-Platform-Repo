@@ -11,9 +11,9 @@ vi.mock('../api', async () => {
 
 import { AuthProvider } from '../auth';
 import Admin from '../pages/Admin';
-import Advisor from '../pages/Advisor';
 import Approvals from '../pages/Approvals';
 import Calendar from '../pages/Calendar';
+import ChatWidget from '../components/ChatWidget';
 import Home from '../pages/Home';
 import KnowledgeBase from '../pages/KnowledgeBase';
 import NewRequest from '../pages/NewRequest';
@@ -87,16 +87,19 @@ describe('every page opens without crashing', () => {
     expect(screen.getAllByText('Fail').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Save brand kit' })).toBeDisabled();
   });
-  it('Calendar: summary, the Coming up list with sample posts, and the channel filter', async () => {
+  it('Calendar: every channel together, and planning a post', async () => {
     open(<Calendar />);
     expect(await screen.findByText('Coming up', { selector: 'p' })).toBeInTheDocument();
-    expect((await screen.findAllByText('Fall hackathon recap')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Meet our new robotics lab').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Instagram' }));
-    expect(screen.queryAllByText('Fall hackathon recap')).toHaveLength(0);   // a Website post disappears
-    expect(screen.getAllByText('Meet our new robotics lab').length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Fall hackathon recap/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Meet our new robotics lab/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Same-day|All channels/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Plan a post' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Spring Open House post' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2027-03-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findAllByText('Spring Open House post')).length).toBeGreaterThan(0);
   });
-  it('Advisor', async () => { open(<Advisor />); expect(await screen.findAllByText(/advisor/i)).not.toHaveLength(0); });
+  it('Advisor chatbot opens', async () => { Element.prototype.scrollIntoView = () => {}; open(<ChatWidget />); fireEvent.click(screen.getByLabelText('Open advisor chat')); expect(await screen.findAllByText(/advisor/i)).not.toHaveLength(0); });
   it('Knowledge base', async () => { open(<KnowledgeBase />); expect(await screen.findAllByText(/knowledge/i)).not.toHaveLength(0); });
   it('How it works', async () => { open(<TechStack />); expect(await screen.findAllByText(/Claude/i)).not.toHaveLength(0); });
 

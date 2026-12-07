@@ -33,6 +33,12 @@ const live = {
   approve: (id, _role, comment) => unwrap(client.post(`/api/requests/${id}/approve`, { comment })),
   sendBack: (id, comment) => unwrap(client.post(`/api/requests/${id}/send-back`, { comment })),
   publish: (id, date) => unwrap(client.post(`/api/requests/${id}/publish`, { date })),
+  // Planned posts: a faculty member's own to-do items on the content calendar.
+  listPlanned: () => unwrap(client.get('/api/planned')),
+  addPlanned: (p) => unwrap(client.post('/api/planned', p)),
+  updatePlanned: (id, p) => unwrap(client.put(`/api/planned/${id}`, p)),
+  deletePlanned: (id) => unwrap(client.delete(`/api/planned/${id}`)),
+  linkPlanned: (id, requestId) => unwrap(client.post(`/api/planned/${id}/link`, { requestId })),
   // Admin-maintained data: departments, graphic templates, knowledge base.
   listDepartments: () => unwrap(client.get('/api/departments')),
   addDepartment: (code, name) => unwrap(client.post('/api/departments', { code, name })),

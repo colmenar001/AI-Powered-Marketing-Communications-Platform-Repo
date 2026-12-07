@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /** The text sent to Claude for the advisor chatbot, and the checks on what the browser sends. Pure functions, so they are easy to test. */
 final class AdvisorPrompts {
-    static final int MAX_MESSAGES = 10;      // only the latest turns are sent, which also bounds the cost of a long chat
+    static final int MAX_MESSAGES = 6;       // only the latest turns are sent, which also bounds the cost of a long chat
     static final int MAX_MESSAGE_CHARS = 1000;
     static final int MAX_CONTEXT_CHARS = 40_000;
 

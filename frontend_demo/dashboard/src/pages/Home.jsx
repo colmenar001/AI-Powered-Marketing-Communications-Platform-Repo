@@ -29,7 +29,7 @@ export default function Home() {
       <PageHeader
         eyebrow={faculty ? `Welcome, ${user.name}` : 'Approver'}
         title={faculty ? 'My' : 'All'} accent="Requests"
-        subtitle={faculty ? 'Share your research, events, courses and student wins on the CIS News website.' : 'Every request in the system, newest first.'}
+        subtitle={faculty ? 'Turn your research, events, courses and student news into ready-to-post content for the CIS News website and Instagram.' : 'Every request in the system, newest first.'}
         action={faculty && <Button variant="contained" size="large" startIcon={<AddIcon />} onClick={() => navigate('/requests/new')}>New request</Button>}
       />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}

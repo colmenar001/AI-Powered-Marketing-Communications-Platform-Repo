@@ -49,7 +49,6 @@ export default function Clubs() {
       <div className="wrap cl">
         {error && <p className="empty">{error}</p>}
         {all.some((c) => c.source === 'sample') && <p className="ac-sample" role="note"><b>Sample clubs.</b> These are placeholders, not real clubs. Ask your club leader to share their details with the department.</p>}
-        {all.length > 0 && !all.some((c) => c.source === 'sample') && <p className="ac-sample ac-official" role="note"><b>{all.length} student organizations.</b> Listed from <a href="https://engageu.gannon.edu/organizations" target="_blank" rel="noreferrer">Gannon's student organization directory</a>. Open a club's page there to read more or join.</p>}
 
         {clubEvents.length > 0 && !focus && (
           <section aria-labelledby="ce-title">
@@ -63,9 +62,9 @@ export default function Clubs() {
           <h2 id="dir-title" className="title-2">Club <em>directory</em></h2>
           <div className="ac-tools">
             <div className="ac-cats" role="group" aria-label="Club category">
-              <button type="button" aria-pressed={cat === 'all'} className={cat === 'all' ? 'on' : ''} style={{ '--c': '#97002E' }} onClick={() => { setCat('all'); setLimit(24); }}><i />All<small>{all.length}</small></button>
+              <button type="button" aria-pressed={cat === 'all'} className={cat === 'all' ? 'on' : ''} style={{ '--c': '#97002E' }} onClick={() => { setCat('all'); setLimit(24); }}><i />All</button>
               {Object.entries(CATS).filter(([k]) => counts[k] > 0).map(([k, v]) => (
-                <button key={k} type="button" aria-pressed={cat === k} className={cat === k ? 'on' : ''} style={{ '--c': v.color }} onClick={() => { setCat(k); setLimit(24); }}><i />{v.label}<small>{counts[k]}</small></button>
+                <button key={k} type="button" aria-pressed={cat === k} className={cat === k ? 'on' : ''} style={{ '--c': v.color }} onClick={() => { setCat(k); setLimit(24); }}><i />{v.label}</button>
               ))}
             </div>
             <label className="search"><span className="sr-date">Search clubs</span><input type="search" placeholder="Search clubs" value={q} onChange={(e) => { setQ(e.target.value); setLimit(24); }} /></label>

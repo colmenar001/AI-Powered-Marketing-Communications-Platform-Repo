@@ -75,7 +75,7 @@ public class AuthController {
         long s = throttle.secondsLocked(email);
         if (s > 0) {
             audit.log(email, "SIGN_IN_LOCKED", "too many failed attempts");
-            throw new ApiException(429, "Too many failed sign-in attempts. Try again in " + ((s + 59) / 60) + " minute(s).");
+            throw new ApiException(429, "Too many failed sign-in attempts. Try again in " + s + " second(s).");
         }
     }
 }

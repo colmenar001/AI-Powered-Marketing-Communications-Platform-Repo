@@ -156,6 +156,8 @@ async function sha256(text) {
   } catch { return '3f9a7c21e04bd85a6c1f92e7a40d3b15e8c6f0a29d7b4e1c5a8f3d6b2e9c0714'; }
 }
 
+const planned = [];   // calendar to-do items made in this session
+
 export const mock = {
   async login(email, password) {
     await wait(350);
@@ -338,6 +340,15 @@ export const mock = {
       waitingForReview: store.filter((r) => ['Needs review', 'In review'].includes(r.status)).length,
       sentBack: store.filter((r) => r.status === 'Sent back').length,
     };
+  },
+  async listPlanned() { await wait(100); return planned.filter((p) => !p.done).map(copy); },
+  async addPlanned(p) { await wait(100); const row = { ...p, id: Math.max(0, ...planned.map((x) => x.id)) + 1, requestId: null }; planned.push(row); return copy(row); },
+  async updatePlanned(id, p) { await wait(100); const row = planned.find((x) => x.id === id); Object.assign(row, p); return copy(row); },
+  async deletePlanned(id) { await wait(100); planned.splice(planned.findIndex((x) => x.id === id), 1); },
+  async linkPlanned(id, requestId, channel) {
+    const row = planned.find((x) => x.id === id);
+    if (row?.channel === 'both') row.channel = channel === 'instagram' ? 'website' : 'instagram';
+    else if (row) row.requestId = requestId;
   },
   async listClubs() { await wait(100); return clubs.filter((c) => c.active).map(copy); },
   async adminClubs() { await wait(100); return clubs.map(copy); },

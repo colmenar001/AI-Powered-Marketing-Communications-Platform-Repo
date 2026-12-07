@@ -10,7 +10,6 @@ import TechStack from './pages/TechStack';
 import KnowledgeBase from './pages/KnowledgeBase';
 import Admin from './pages/Admin';
 import Reports from './pages/Reports';
-import Advisor from './pages/Advisor';
 import Calendar from './pages/Calendar';
 
 function Protected({ children, role }) {
@@ -32,7 +31,6 @@ export default function App() {
         <Route path="/requests/:id" element={<Request />} />
         <Route path="/approvals" element={<Protected role="APPROVER"><Approvals /></Protected>} />
         <Route path="/calendar" element={<Calendar />} />
-        <Route path="/advisor" element={<Advisor />} />
         <Route path="/kb" element={<KnowledgeBase />} />
         <Route path="/reports" element={<Protected role={['APPROVER', 'ADMIN']}><Reports /></Protected>} />
         <Route path="/admin" element={<Protected role="ADMIN"><Admin /></Protected>} />
