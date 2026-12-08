@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Box, Button, Paper, Snackbar, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import PageHeader from '../components/PageHeader';
 import StepBar from '../components/StepBar';
 import StatusChip from '../components/StatusChip';
 import SentenceView, { Legend } from '../components/SentenceView';
 import ChecksList from '../components/ChecksList';
-import TracePanel from '../components/TracePanel';
 import NewsPreview from '../components/NewsPreview';
 import ServerGraphic from '../components/ServerGraphic';
 import PostKit from '../components/PostKit';
@@ -29,20 +28,20 @@ function Fingerprint({ value }) {
   );
 }
 
-// The preview of a finished post. Instagram posts also get the ready-to-post panel (image, caption, hashtags),
+// The preview of a finished post. For faculty, Instagram posts also get the ready-to-post panel (image, caption, hashtags),
 // because the system never posts to Instagram itself: a person does, from these files.
 function FinishedPost({ r }) {
+  const { user } = useAuth();
   return (
     <>
       <NewsPreview request={r} />
-      {r.channel === 'instagram' && r.article && <PostKit request={r} />}
+      {user.role === 'FACULTY' && r.channel === 'instagram' && r.article && <PostKit request={r} />}
     </>
   );
 }
 
 export default function Request() {
   const { id } = useParams();
-  const { state } = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [r, setR] = useState(null);
@@ -172,7 +171,6 @@ export default function Request() {
           <Stack spacing={3} sx={{ minWidth: 0 }}>
             <Paper sx={{ p: 2.5 }}><ChecksList checks={r.checks} title="Article checks" /></Paper>
             {r.layoutId && r.graphicChecks?.length > 0 && <Paper sx={{ p: 2.5 }}><ChecksList checks={r.graphicChecks} title="Graphic checks" /></Paper>}
-            <TracePanel trace={r.trace} animate={!!state?.fresh} />
           </Stack>
         </Box>
         <Snackbar open={!!toast} autoHideDuration={3500} onClose={() => setToast('')} message={toast} />
@@ -252,14 +250,16 @@ export default function Request() {
         {header}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0,1fr) 360px' }, gap: 3, alignItems: 'start' }}>
           <Stack spacing={3} sx={{ minWidth: 0 }}>
-            <Paper sx={{ overflow: 'hidden' }}>
-              <Box sx={{ bgcolor: brand.band, px: 2, py: 1.25, fontSize: 13, color: 'text.secondary', display: 'grid' }}>
-                <b style={{ color: brand.ink }}>From: CIS Content Studio</b><span>To: {r.owner}</span><span>Subject: Your {r.channel === 'instagram' ? 'Instagram' : 'Website'} post was approved</span>
-              </Box>
-              <Typography sx={{ p: 2, fontSize: 14 }}>Your post "{r.article.headline}" was approved{r.comment ? `: "${r.comment}"` : ''}. {r.channel === 'instagram' ? 'Use the Ready to post panel below to save the image and caption, then post it on Instagram yourself.' : 'Pick a date and it goes live on the CIS News website.'}</Typography>
-            </Paper>
+            {faculty && (
+              <Paper sx={{ overflow: 'hidden' }}>
+                <Box sx={{ bgcolor: brand.band, px: 2, py: 1.25, fontSize: 13, color: 'text.secondary', display: 'grid' }}>
+                  <b style={{ color: brand.ink }}>From: CIS Content Studio</b><span>To: {r.owner}</span><span>Subject: Your {r.channel === 'instagram' ? 'Instagram' : 'Website'} post was approved</span>
+                </Box>
+                <Typography sx={{ p: 2, fontSize: 14 }}>Your post "{r.article.headline}" was approved{r.comment ? `: "${r.comment}"` : ''}. {r.channel === 'instagram' ? 'Use the Ready to post panel below to download the image and copy the caption, then post it on Instagram yourself.' : 'Pick a date and it goes live on the CIS News website.'}</Typography>
+              </Paper>
+            )}
             {r.channel === 'instagram' ? (
-              <Alert severity="success">Approved for Instagram. The system never posts to social media for you, so the image and caption are ready below.</Alert>
+              <Alert severity="success">{faculty ? 'Approved for Instagram. The system never posts to social media for you, so the image and caption are ready below.' : 'Approved. The faculty member now posts it on Instagram.'}</Alert>
             ) : faculty ? (
               <Paper sx={{ p: 2.5 }}>
                 <Typography variant="h6" sx={{ mb: 1.5 }}>Publish on CIS News</Typography>
@@ -274,7 +274,7 @@ export default function Request() {
             ) : <Alert severity="success">Approved. The faculty member now picks the publish date.</Alert>}
             <FinishedPost r={r} />
           </Stack>
-          <Stack spacing={3}><Fingerprint value={r.fingerprint} /><TracePanel trace={r.trace} /></Stack>
+          <Stack spacing={3}><Fingerprint value={r.fingerprint} /></Stack>
         </Box>
         <Snackbar open={!!toast} autoHideDuration={3500} onClose={() => setToast('')} message={toast} />
       </>
@@ -295,7 +295,7 @@ export default function Request() {
             ? <FinishedPost r={r} />
             : <Alert severity="info">This request has no draft yet. The article is created after the key facts are confirmed. If that step didn't finish, start a new request.</Alert>}
         </Stack>
-        <Stack spacing={3}>{r.fingerprint && <Fingerprint value={r.fingerprint} />}{r.trace?.length > 0 && <TracePanel trace={r.trace} />}</Stack>
+        {r.fingerprint && <Fingerprint value={r.fingerprint} />}
       </Box>
       <Snackbar open={!!toast} autoHideDuration={3500} onClose={() => setToast('')} message={toast} />
     </>

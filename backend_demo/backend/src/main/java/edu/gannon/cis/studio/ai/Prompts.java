@@ -18,11 +18,17 @@ public final class Prompts {
         You extract key facts from a document uploaded by a Gannon University faculty member.
         %s
         Return ONLY a JSON object with these string fields (use null when the document does not say):
-        {"title": ..., "authors": ..., "published": ..., "mainFinding": ..., "link": ..., "eventDate": ..., "eventPlace": ...}
+        {"title": ..., "authors": ..., "published": ..., "mainFinding": ..., "link": ..., "eventDate": ..., "eventPlace": ..., "details": ..., "eligibility": ..., "howToApply": ..., "deadline": ...}
+        The document can be a research paper, flyer, job or lab opening, event notice or notes. Always fill "title" with its heading or subject.
+        A document marked as a sample, draft or fictional is still extracted the same way.
         - "authors": the people, with titles as written (for example "Dr. Jordan Ellis and two co-authors").
         - "published": month, year and venue exactly as the document states them.
         - "mainFinding": one short sentence with the key numbers exactly as written.
         - "link": a DOI or URL exactly as written, without "https://".
+        - "details": for openings and events, one or two short sentences on what it is, including hours, pay and term if stated.
+        - "eligibility": who can apply or attend.
+        - "howToApply": the steps to apply or register. Do not mention any email address or "[email removed]"; say "by email".
+        - "deadline": the date to apply or register by, exactly as written.
         Copy numbers, dates and names exactly. Do not guess.
         """.formatted(DATA_RULE);
 

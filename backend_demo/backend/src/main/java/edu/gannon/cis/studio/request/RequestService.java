@@ -46,12 +46,16 @@ public class RequestService {
     public record FactIn(String key, String value, Boolean confirmed, String source) {}
     public record ArticleIn(String headline, String summary, String body, String cta, String altText) {}
 
-    private static final Set<String> READABLE = Set.of("pdf", "docx", "pptx", "txt");
-    private static final Set<String> ALLOWED = Set.of("pdf", "docx", "pptx", "txt", "jpg", "jpeg", "png");
+    private static final Set<String> READABLE = Set.of("pdf", "docx", "doc", "pptx", "txt");
+    private static final Set<String> PICTURES = Set.of("jpg", "jpeg", "png");
+    private static final Set<String> ALLOWED = Set.of("pdf", "docx", "doc", "pptx", "txt", "jpg", "jpeg", "png");
     private static final List<String[]> FACT_FIELDS = List.of(
         new String[]{"title", "Title"}, new String[]{"authors", "Authors"}, new String[]{"published", "Published"},
         new String[]{"mainFinding", "Main finding"}, new String[]{"link", "Link"},
-        new String[]{"eventDate", "When"}, new String[]{"eventPlace", "Where"});
+        new String[]{"eventDate", "When"}, new String[]{"eventPlace", "Where"}, new String[]{"details", "Details"},
+        new String[]{"eligibility", "Who can apply"}, new String[]{"howToApply", "How to apply"}, new String[]{"deadline", "Deadline"});
+    private static final String CONTACT = "Contact email";
+    private static final String CONTACT_TOKEN = "{{CONTACT_EMAIL}}";
 
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
@@ -80,6 +84,8 @@ public class RequestService {
         try {
             return switch (ext) {
                 case "docx" -> office.readDocx(bytes);
+                case "doc" -> office.readDoc(bytes);
+                case "jpg", "jpeg", "png" -> office.readImage(bytes);
                 case "pptx" -> office.readPptx(bytes);
                 case "txt" -> office.readTxt(bytes);
                 default -> pdf.readPages(bytes);
@@ -95,12 +101,12 @@ public class RequestService {
         if (!"FACULTY".equals(user.role())) throw ApiException.forbidden("Only faculty can create requests.");
         trace.step("Check sign-in and role", "Spring Security", "Faculty role, 2FA verified");
 
-        if (files == null || files.isEmpty()) throw ApiException.badRequest("Upload at least one document (PDF, DOCX, PPTX or TXT).");
+        if (files == null || files.isEmpty()) throw ApiException.badRequest("Upload at least one file (PDF, DOCX, DOC, PPTX, TXT, JPG or PNG).");
         MultipartFile paper = null;
         Map<MultipartFile, String> scanResults = new java.util.IdentityHashMap<>();
         for (MultipartFile f : files) {
             String ext = ext(f.getOriginalFilename());
-            if (!ALLOWED.contains(ext)) throw ApiException.badRequest(f.getOriginalFilename() + ": use PDF, DOCX, PPTX, TXT, JPG or PNG.");
+            if (!ALLOWED.contains(ext)) throw ApiException.badRequest(f.getOriginalFilename() + ": use PDF, DOCX, DOC, PPTX, TXT, JPG or PNG.");
             if (f.getSize() > 20L * 1024 * 1024) throw ApiException.badRequest(f.getOriginalFilename() + " is larger than 20 MB.");
             if (!FileSignature.matches(ext, f.getBytes())) throw ApiException.badRequest(f.getOriginalFilename() + " does not look like a real ." + ext + " file.");
             var scan = scanner.scan(f.getBytes());
@@ -113,8 +119,15 @@ public class RequestService {
             scanResults.put(f, scan.status() == VirusScanner.Status.CLEAN ? "clean" : "not-scanned");
             if (paper == null && READABLE.contains(ext)) paper = f;
         }
-        if (paper == null) throw ApiException.badRequest("Add the PDF, DOCX, PPTX or TXT file this article is based on.");
+        // No document: the source is a picture (photo of a flyer or page). The dashboard sends source files before graphic photos.
+        if (paper == null) paper = files.stream().filter(f -> PICTURES.contains(ext(f.getOriginalFilename()))).findFirst().orElse(null);
+        if (paper == null) throw ApiException.badRequest("Add the file this article is based on.");
         trace.step("Check file types, sizes and viruses", "Spring Boot + ClamAV", files.size() + " file(s), under 20 MB each, " + scanResults.values().stream().filter("clean"::equals).count() + " scanned clean");
+        // Read before saving anything, so a wrong or unreadable file leaves no half-made request behind.
+        List<String> pages = readPages(ext(paper.getOriginalFilename()), paper.getBytes()).stream().map(p -> p.replace("\u0000", "")).toList();
+        int words = pages.stream().mapToInt(p -> p.isBlank() ? 0 : p.trim().split("\\s+").length).sum();
+        if (words < 5) throw ApiException.badRequest("No readable text was found in " + paper.getOriginalFilename()
+            + ". If it is a scan, upload it as a clear JPG or PNG, or use a file with selectable text.");
         limiter.acquire(user.email());   // before anything is saved, so a rejected request leaves nothing behind
 
         Map<String, Object> answers = meta.answers() == null ? Map.of() : meta.answers();
@@ -153,9 +166,7 @@ public class RequestService {
             var path = storage.save(id, f.getOriginalFilename(), bytes);
             if (f == paper) {
                 trace.step("Save request and files", "PostgreSQL", "CONTENT_REQUEST #" + id + ", files in uploads/request-" + id);
-                List<String> pages = readPages(ext(f.getOriginalFilename()), bytes);
-                int words = pages.stream().mapToInt(p -> p.isBlank() ? 0 : p.split("\\s+").length).sum();
-                trace.step("Read the document", ext(f.getOriginalFilename()).equals("pdf") ? "Apache PDFBox" : "Office text reader", String.format("%,d words from %d pages", words, pages.size()));
+                trace.step("Read the document", ext(f.getOriginalFilename()).equals("pdf") ? "Apache PDFBox" : PICTURES.contains(ext(f.getOriginalFilename())) ? "Tesseract OCR" : "Office text reader", String.format("%,d words from %d pages", words, pages.size()));
                 for (String p : pages) {
                     var r = redactor.scrub(p);
                     scrubbedPages.add(r.text());
@@ -173,7 +184,13 @@ public class RequestService {
         }
 
         trace.start();
-        var reply = claude.askForJson(Prompts.FACTS_SYSTEM, "<document>\n" + cap(String.join("\n\n", scrubbedPages), 15000) + "\n</document>");
+        ClaudeClient.Reply reply;
+        try {
+            reply = claude.askForJson(Prompts.FACTS_SYSTEM, "<document>\n" + cap(String.join("\n\n", scrubbedPages), 15000) + "\n</document>");
+        } catch (ApiException e) {
+            remove(id);   // no facts came back, so don't keep an empty request
+            throw e;
+        }
         int pos = 0;
         for (String[] field : FACT_FIELDS) {
             JsonNode v = reply.json().path(field[0]);
@@ -182,6 +199,14 @@ public class RequestService {
             db.update("INSERT INTO key_fact (request_id, position, fact_key, fact_value, source, confirmed) VALUES (?, ?, ?, ?, ?, false)",
                 id, pos++, field[1], value, pageOf(scrubbedPages, value, paperName));
         }
+        if (pos == 0) {
+            remove(id);
+            throw new ApiException(422, "No facts could be found in " + paperName + ". Check that it is the right file and content type, then try again.");
+        }
+        // Postings need their contact address. It is read here, not by the AI; the faculty member confirms or clears it.
+        String contact = "Research paper".equals(answers.get("type")) ? null : Redactor.contactEmail(String.join("\n", pages));
+        if (contact != null) db.update("INSERT INTO key_fact (request_id, position, fact_key, fact_value, source, confirmed) VALUES (?, ?, ?, ?, ?, false)",
+            id, pos++, CONTACT, contact, paperName);
         trace.step("Find key facts", "Claude API", claude.model() + ", " + pos + " facts as JSON");
         String title = reply.json().path("title").asText(null);
         db.update("UPDATE content_request SET title = ?, last_trace = ? WHERE id = ?", title, mapper.writeValueAsString(trace.steps()), id);
@@ -189,6 +214,19 @@ public class RequestService {
         db.update("UPDATE content_request SET last_trace = ? WHERE id = ?", mapper.writeValueAsString(trace.steps()), id);
         audit.log(user.email(), "UPLOAD", "request " + id + ", " + paperName);
         return dto(id);
+    }
+
+    /** The wrong file was uploaded: remove the request before a post is written, so the faculty member can choose again. */
+    public void discard(Session user, long id) throws Exception {
+        Map<String, Object> req = own(user, id);
+        if (!"Draft".equals(req.get("status"))) throw ApiException.conflict("This request already has a draft.");
+        remove(id);
+        audit.log(user.email(), "DISCARD", "request " + id);
+    }
+
+    private void remove(long id) throws java.io.IOException {
+        db.update("DELETE FROM content_request WHERE id = ?", id);
+        storage.delete(id);
     }
 
     // ---------------------------------------------------------------- steps 5-7: create the draft(s)
@@ -212,7 +250,10 @@ public class RequestService {
             id, pos++, f.key(), f.value().trim(), f.source());
         trace.step("Save confirmed facts", "PostgreSQL", facts.size() + " facts confirmed by " + user.name());
 
-        List<Map<String, Object>> factRows = facts.stream().map(f -> Map.<String, Object>of("key", f.key(), "value", f.value())).toList();
+        // The AI gets a placeholder instead of the contact address. An emptied box means "leave it out".
+        String contact = facts.stream().filter(f -> CONTACT.equals(f.key())).map(f -> f.value().trim()).filter(v -> !v.isEmpty()).findFirst().orElse(null);
+        List<Map<String, Object>> factRows = facts.stream().filter(f -> !f.value().isBlank())
+            .map(f -> Map.<String, Object>of("key", f.key(), "value", CONTACT.equals(f.key()) ? CONTACT_TOKEN + " (write this placeholder exactly where the email address belongs)" : f.value())).toList();
         String terms = String.join(" ", facts.stream().filter(f -> Set.of("Title", "Authors").contains(f.key())).map(FactIn::value).toList());
         // Background for a public post: this department's entries meant for everyone or students, never faculty-only (HR, promotion) or sample text.
         List<String> background = db.queryForList(
@@ -246,6 +287,7 @@ public class RequestService {
             boolean insta = "instagram".equals(req.get("channel"));
             ArticleIn a = new ArticleIn(text(reply.json(), "headline"), text(reply.json(), "summary"), text(reply.json(), "body"),
                 insta ? Hashtags.normalize(text(reply.json(), "cta"), (String) dept.get("code")) : text(reply.json(), "cta"), text(reply.json(), "altText"));
+            a = withContact(a, contact);
             if (a.headline().isBlank() || a.body().isBlank()) throw new ApiException(502, "Claude's reply was missing the headline or body. Try again.");
             articles.add(a);
             trace.step("Write the article" + (audience.isEmpty() ? "" : " for " + audience), "Claude API", claude.model() + ", " + reply.outputTokens() + " output tokens, JSON validated");
@@ -581,6 +623,15 @@ public class RequestService {
     private static String ext(String name) {
         int i = name == null ? -1 : name.lastIndexOf('.');
         return i < 0 ? "" : name.substring(i + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** Puts the real address where the placeholder is, and adds a contact line if the AI left it out. */
+    static ArticleIn withContact(ArticleIn a, String email) {
+        String with = email == null ? "" : email;
+        String body = a.body().replace(CONTACT_TOKEN, with), cta = a.cta().replace(CONTACT_TOKEN, with);
+        String summary = a.summary().replace(CONTACT_TOKEN, with);
+        if (email != null && !body.isBlank() && !(body + cta).contains(email)) body += "\n\nContact: " + email;
+        return new ArticleIn(a.headline().replace(CONTACT_TOKEN, with), summary, body, cta, a.altText().replace(CONTACT_TOKEN, with));
     }
 
     private static String text(JsonNode n, String f) { return n.path(f).isNull() ? "" : n.path(f).asText("").trim(); }

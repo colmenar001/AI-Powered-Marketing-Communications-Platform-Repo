@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.springframework.stereotype.Component;
+import org.springframework.util.FileSystemUtils;
 
 /** Saves uploaded files under uploads/request-<id>/. Never inside the web folder. */
 @Component
@@ -23,5 +24,10 @@ public class FileStorage {
         if (!file.startsWith(dir)) throw new IOException("Bad file name");
         Files.write(file, bytes);
         return file;
+    }
+
+    /** Removes a discarded request's files. */
+    public void delete(long requestId) throws IOException {
+        FileSystemUtils.deleteRecursively(root.resolve("request-" + requestId));
     }
 }

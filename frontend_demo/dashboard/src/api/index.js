@@ -24,6 +24,7 @@ const live = {
     (files || []).forEach((f) => data.append('files', f));
     return unwrap(client.post('/api/requests', data));
   },
+  discardRequest: (id) => unwrap(client.delete(`/api/requests/${id}`)),
   // The server (running on this computer) writes the image and caption straight into the Downloads folder.
   saveToDownloads: (id) => unwrap(client.post(`/api/requests/${id}/save-to-downloads`)),
   graphicPng: (id) => client.get(`/api/requests/${id}/graphic.png`, { responseType: 'blob' }).then((r) => r.data),

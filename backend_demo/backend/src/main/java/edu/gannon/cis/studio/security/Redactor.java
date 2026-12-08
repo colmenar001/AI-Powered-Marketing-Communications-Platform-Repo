@@ -45,6 +45,24 @@ public class Redactor {
         return new Result(out, removed, kinds);
     }
 
+    private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+    private static final Pattern INVITES_CONTACT = Pattern.compile("(?i)\\b(apply|application|contact|questions|rsvp|register|sign\\s*up|send|e-?mail|interested|information)\\b");
+
+    /**
+     * The address a posting asks readers to write to ("Email your resume to ..."), or null. Student addresses never count.
+     * It is found here on the server so it can go in the post without ever being sent to the AI.
+     */
+    public static String contactEmail(String text) {
+        if (text == null) return null;
+        Matcher m = EMAIL.matcher(text);
+        while (m.find()) {
+            String domain = m.group().substring(m.group().indexOf('@') + 1).toLowerCase(java.util.Locale.ROOT);
+            if (domain.contains("student") || domain.contains("knights")) continue;
+            if (INVITES_CONTACT.matcher(text.substring(Math.max(0, m.start() - 160), m.start())).find()) return m.group();
+        }
+        return null;
+    }
+
     /** True if text still contains something that looks like student data. */
     public boolean hasStudentData(String text) {
         return RULES.stream().anyMatch(r -> !r.kind().equals("email") && !r.kind().equals("phone number") && r.pattern().matcher(text == null ? "" : text).find());

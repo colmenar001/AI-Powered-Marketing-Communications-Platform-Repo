@@ -42,6 +42,26 @@ class DocumentReadingTest {
         assertThrows(IllegalArgumentException.class, () -> reader.readDocx("not a zip".getBytes()));
     }
 
+    @Test void readsDocxTables() throws Exception {
+        var out = new ByteArrayOutputStream();
+        try (var d = new org.apache.poi.xwpf.usermodel.XWPFDocument()) {
+            d.createTable(1, 1).getRow(0).getCell(0).setText("Room 204");
+            d.write(out);
+        }
+        assertTrue(String.join("", reader.readDocx(out.toByteArray())).contains("Room 204"));
+    }
+
+    @Test void readsTextSavedByWindows() {
+        assertEquals(List.of("Caf\u00e9 night"), reader.readTxt("Caf\u00e9 night".getBytes(java.nio.charset.Charset.forName("windows-1252"))));
+        byte[] utf16 = "Open house".getBytes(StandardCharsets.UTF_16);
+        assertTrue(FileSignature.matches("txt", utf16));
+        assertEquals(List.of("Open house"), reader.readTxt(utf16));
+    }
+
+    @Test void badDocIsRejectedWithAFriendlyMessage() {
+        assertThrows(IllegalArgumentException.class, () -> reader.readDoc("not a word file".getBytes()));
+    }
+
     @Test void longTextIsSplitIntoPages() {
         assertTrue(reader.readTxt("word ".repeat(2000).getBytes()).size() > 1);
     }

@@ -185,6 +185,7 @@ export const mock = {
   async getRequest(id) { await wait(150); return copy(find(id)); },
 
   // Step 4: upload files -> scan, extract text, scrub student data, find key facts
+  discardRequest: async () => {},
   async createRequest({ answers, channels, template, headline, files, owner, layoutId }) {
     await wait(1400);
     const r = {

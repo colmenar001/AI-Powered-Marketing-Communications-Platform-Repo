@@ -16,7 +16,6 @@ import PageHeader from '../components/PageHeader';
 import StepBar from '../components/StepBar';
 import TemplateRenderer from '../components/template/TemplateRenderer';
 import LayoutPicker from '../components/template/LayoutPicker';
-import TracePanel from '../components/TracePanel';
 import { api, USE_MOCK } from '../api';
 import { SAMPLE_FILES } from '../api/mock';
 import { CONTENT_TYPES } from '../content-types';
@@ -148,8 +147,8 @@ export default function NewRequest() {
   const removePhoto = (i) => setPhotos((p) => { URL.revokeObjectURL(p[i].url); return p.filter((_, j) => j !== i); });
 
   const addFiles = (list) => {
-    const ok = [...list].filter((f) => /\.(pdf|docx|pptx|txt|jpe?g|png)$/i.test(f.name) && f.size <= 20 * 1024 * 1024);
-    if (ok.length !== list.length) setError('Some files were skipped. Use PDF, DOCX, PPTX, TXT, JPG or PNG files up to 20 MB.');
+    const ok = [...list].filter((f) => /\.(pdf|docx?|pptx|txt|jpe?g|png)$/i.test(f.name) && f.size <= 20 * 1024 * 1024);
+    if (ok.length !== list.length) setError('Some files were skipped. Use PDF, DOCX, DOC, PPTX, TXT, JPG or PNG files up to 20 MB.');
     setFiles((f) => [...f, ...ok]);
   };
 
@@ -177,10 +176,17 @@ export default function NewRequest() {
     setDone(0);
     const t = setInterval(() => setDone((d) => Math.min(d + 1, CREATING.length - 1)), 420);
     api.generate(req.requestId, facts)
-      .then((r) => { clearInterval(t); setDone(CREATING.length); setTimeout(() => navigate(`/requests/${r.requestId}`, { state: { fresh: true } }), 500); })
+      .then((r) => { clearInterval(t); setDone(CREATING.length); setTimeout(() => navigate(`/requests/${r.requestId}`), 500); })
       .catch((e) => { clearInterval(t); setError(e.message); });
     return () => clearInterval(t);
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Wrong file: delete that request on the server and show the upload box again, with the chosen files still listed.
+  const startOver = async () => {
+    setBusy(true); setError('');
+    try { await api.discardRequest(req.requestId); setReq(null); setFacts([]); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
 
   const removeFile = (i) => setFiles((f) => f.filter((_, j) => j !== i));
   const chosen = CHANNELS.find((c) => c.id === channel);
@@ -306,12 +312,12 @@ export default function NewRequest() {
                 >
                   <Box sx={{ width: 60, height: 60, borderRadius: '50%', bgcolor: '#fff', border: `1px solid ${brand.line}`, display: 'grid', placeItems: 'center' }}><UploadFileIcon sx={{ color: brand.maroon, fontSize: 30 }} /></Box>
                   <Typography fontWeight={700} fontSize={17}>{over ? 'Drop to add' : 'Drag files here'}</Typography>
-                  <Typography fontSize={13} color="text.secondary">PDF, DOCX, PPTX, TXT, JPG or PNG · up to 20 MB each</Typography>
+                  <Typography fontSize={13} color="text.secondary">PDF, DOCX, DOC, PPTX, TXT, JPG or PNG · up to 20 MB each</Typography>
                   <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap justifyContent="center">
                     <Button variant="outlined" color="inherit" onClick={() => fileRef.current?.click()}>Choose files</Button>
                     <Button onClick={() => upload(true)} disabled={busy}>{busy ? 'Reading…' : 'Use the sample paper'}</Button>
                   </Stack>
-                  <input id="files" ref={fileRef} type="file" multiple hidden accept=".pdf,.docx,.pptx,.txt,.jpg,.jpeg,.png" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+                  <input id="files" ref={fileRef} type="file" multiple hidden accept=".pdf,.docx,.doc,.pptx,.txt,.jpg,.jpeg,.png" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
                 </Box>
                 {files.length > 0 && (
                   <Stack spacing={1}>
@@ -338,6 +344,7 @@ export default function NewRequest() {
                   </Stack>
                 ))}
               </Stack>
+              <Box><Button variant="outlined" color="inherit" onClick={startOver} disabled={busy}>Wrong file? Choose different material</Button></Box>
               <Alert severity="warning" sx={{ borderLeft: '3px solid #B26A00' }}>Privacy check: {req.privacy.note}</Alert>
               <Box>
                 <Typography variant="h6">Confirm the key facts</Typography>
@@ -348,12 +355,12 @@ export default function NewRequest() {
                     <Box key={f.key} sx={{ display: 'grid', gridTemplateColumns: { xs: '40px 1fr', sm: '40px 130px 1fr' }, gap: 1, alignItems: 'center', p: 0.75, borderRadius: 2, border: `1px solid ${f.confirmed ? '#9fd0b2' : brand.line}`, bgcolor: f.confirmed ? '#f1f9f4' : '#fff' }}>
                       <Checkbox id={`fc${i}`} checked={f.confirmed} onChange={(e) => setFacts(facts.map((x, j) => (j === i ? { ...x, confirmed: e.target.checked } : x)))} inputProps={{ 'aria-label': `Confirm ${f.key}` }} />
                       <Typography component="label" htmlFor={`fv${i}`} fontSize={14} color="text.secondary" fontWeight={600}>{f.key}</Typography>
-                      <TextField id={`fv${i}`} size="small" value={f.value} onChange={(e) => setFacts(facts.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} sx={{ gridColumn: { xs: '2', sm: 'auto' }, bgcolor: '#fff' }} fullWidth />
+                      <TextField id={`fv${i}`} size="small" value={f.value} onChange={(e) => setFacts(facts.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} sx={{ gridColumn: { xs: '2', sm: 'auto' }, bgcolor: '#fff' }} fullWidth
+                        helperText={f.key === 'Contact email' ? 'Goes in your post, but is never sent to the AI. Clear the box to leave it out.' : undefined} />
                     </Box>
                   ))}
                 </Stack>
               </Box>
-              <TracePanel trace={req.trace} />
             </Stack>
           )}
           <Nav onBack={() => go(needsGraphic ? 2 : 1)} onNext={() => go(4)} nextLabel="Create my posts" disabled={!allConfirmed} hint={req && !allConfirmed ? 'Confirm every fact to continue' : ''} />
@@ -371,6 +378,7 @@ export default function NewRequest() {
               </Typography>
             ))}
           </Stack>
+          {error && <Button variant="outlined" color="inherit" sx={{ mt: 2.5 }} onClick={() => go(3)}>Back</Button>}
         </Paper>
       )}
     </>
